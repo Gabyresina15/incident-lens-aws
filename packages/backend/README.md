@@ -29,5 +29,18 @@ Environment variables are listed in `.env.example`. `BEDROCK_MOCK=1` runs every 
 
 ```bash
 npm run eval:mock -w @incidentlens/evals   # offline, writes evals/report.md
-npm run eval -w @incidentlens/evals        # live Bedrock (needs AWS credentials and BEDROCK_* variables), writes evals/report.live.md
+npm run eval -w @incidentlens/evals        # live model, writes evals/report.live.md
 ```
+
+Live evals run the pipeline locally with in-memory storage; only the model calls leave the machine.
+
+## Inference provider
+
+`LLM_PROVIDER=bedrock` (default) uses `AwsBedrockPort` and needs AWS credentials and the `BEDROCK_*`
+variables. `LLM_PROVIDER=gemini` uses `GeminiPort` (REST, no SDK) behind the same `BedrockPort` interface:
+
+- Lambda reads the key from the Secrets Manager secret named by `GEMINI_SECRET_NAME`; local runs use `GEMINI_API_KEY`.
+- Gemini and Titan vectors are not comparable: run `ingest` again and upload the index after switching.
+  With a mismatched index, retrieval falls back to lexical search.
+- Since 2026-12-01 Google serves `gemini-2.5-flash` requests with `gemini-3.5-flash-lite`; set
+  `GEMINI_MODEL_ID` to the model you actually want.

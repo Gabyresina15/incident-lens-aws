@@ -10,9 +10,9 @@ import {
   type PipelineState,
   UPLOAD_URL_TTL_SECONDS,
 } from "@incidentlens/contracts";
-import { AwsBedrockPort } from "../bedrock/aws-bedrock-port";
 import { HeuristicMockBedrockPort } from "../bedrock/mock";
 import { requireEnv } from "../env";
+import { createLlmPort } from "../llm/factory";
 import type { LogSink } from "../observability/emf";
 import { traced } from "../observability/xray";
 import { type ObjectStore, S3ObjectStore } from "./store";
@@ -38,7 +38,7 @@ function createAwsDeps(): ApiDeps {
   const s3 = new S3Client({});
   const sfn = new SFNClient({});
   const bucket = requireEnv("ARTIFACTS_BUCKET");
-  const bedrock = process.env.BEDROCK_MOCK === "1" ? new HeuristicMockBedrockPort() : new AwsBedrockPort();
+  const bedrock = process.env.BEDROCK_MOCK === "1" ? new HeuristicMockBedrockPort() : createLlmPort();
   return {
     store: new S3ObjectStore(bucket, s3),
     table: new DynamoTable(requireEnv("TABLE_NAME"), DynamoDBDocumentClient.from(new DynamoDBClient({}))),

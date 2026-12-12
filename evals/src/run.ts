@@ -1,6 +1,6 @@
 import {
-  AwsBedrockPort,
   buildIndex,
+  createLlmPort,
   HeuristicMockBedrockPort,
   logsKey,
   MemoryObjectStore,
@@ -33,10 +33,10 @@ export interface EvalRunOptions {
 
 /**
  * Runs every golden case through the real pipeline stages with in-memory storage. In mock mode
- * nothing leaves the process; in live mode only Bedrock is real.
+ * nothing leaves the process; in live mode only the model (`LLM_PROVIDER`) is real.
  */
 export async function runEval(cases: GoldenCase[], options: EvalRunOptions): Promise<CaseOutcome[]> {
-  const bedrock = options.mode === "mock" ? new HeuristicMockBedrockPort() : new AwsBedrockPort();
+  const bedrock = options.mode === "mock" ? new HeuristicMockBedrockPort() : createLlmPort();
   const store = new MemoryObjectStore();
   let clock = Date.UTC(2026, 10, 3, 12, 0, 0);
   const deps: PipelineDeps = {
