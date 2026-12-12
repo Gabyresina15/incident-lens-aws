@@ -1,43 +1,272 @@
 # IncidentLens v2 (War-Room Edition)
 
-Requiere Node >= 22.12.
+**Copiloto serverless de triage de incidentes en producción**, con grafo causal respaldado por citas verificables, RAG híbrido y abstención segura.
+
+[![CI](https://github.com/Gabyresina15/incident-lens-aws/actions/workflows/ci.yml/badge.svg)](https://github.com/Gabyresina15/incident-lens-aws/actions/workflows/ci.yml)
+![Node 22](https://img.shields.io/badge/Node.js-22-339933)
+![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6)
+![AWS CDK v2](https://img.shields.io/badge/AWS%20CDK-v2-FF9900)
+
+- 🌐 **App desplegada en AWS (`us-east-2`):** http://incidentlens-spabucket48e1059f-dqqr1abbztwn.s3-website.us-east-2.amazonaws.com/
+
+> 🎥 **Video Demo:** *(agregar link antes de la entrega final)*
+
+**Hackathon AWS desde Cero (Código Facilito)** · Reto 5: Productividad laboral · Equipo Individual **F762**
+
+## El problema
+
+Ante un incidente en producción, un equipo SRE/DevOps tiene que cruzar logs, gráficas de alarmas y postmortems dispersos. Estimamos que eso puede llevar de 15 a 45 minutos (es una estimación, no una medición de este proyecto). Un copiloto LLM genérico puede además inventar causas raíz o sugerir comandos peligrosos.
+
+## Qué hace IncidentLens
+
+- **Entrada multimodal:** logs y/o una captura de alarmas (PNG, JPEG o WEBP).
+- **Grafo causal interactivo:** cada nodo y arista conserva solo citas que aparecen **literalmente** en la línea de log o en el postmortem citado.
+- **Runbook acotado:** cada paso es un único comando `aws`, sin encadenado, pipes, redirecciones ni variables. Nada se ejecuta solo: se copia y lo revisa una persona.
+- **Abstención explícita:** si la evidencia no alcanza, responde `INSUFFICIENT_EVIDENCE` en lugar de adivinar.
+
+**Probarlo:** los botones *Demo Presets* muestran tres análisis pregrabados (`corpus/demos/`). Para un análisis real, elegí el modo **Live**, abrí **Logs & Screenshot Modal** y pegá tus logs. Usá solo datos de prueba.
+
+## Arquitectura
+
+### 1. Serverless en AWS
+
+```mermaid
+flowchart TB
+  U["SRE / DevOps<br/>(navegador)"]
+
+  subgraph WEB["Frontend (SPA React)"]
+    CF["CloudFront + OAC<br/>ENABLE_CLOUDFRONT=true (default)"]
+    SPA[("S3 SPA Bucket")]
+  end
+
+  APIGW["API Gateway HTTP API<br/>throttling 5 RPS"]
+  API["Lambda Api"]
+
+  subgraph SFN["Step Functions Express"]
+    V["Lambda Vision"] --> R["Lambda Retrieve"] --> D["Lambda Diagnose"] --> VF["Lambda Verify"]
+  end
+
+  S3[("S3 Artifacts<br/>uploads/ · runs/ · runbooks-index.json")]
+  DDB[("DynamoDB on-demand<br/>estado · caché SHA-256 · cuota diaria")]
+  SM["Secrets Manager<br/>API key (solo con gemini)"]
+
+  PORT{{"BedrockPort<br/>LLM_PROVIDER"}}
+  AB["AwsBedrockPort (default)"]
+  GP["GeminiPort"]
+  BR["Amazon Bedrock<br/>Nova Lite + Titan Embed V2"]
+  GM["Gemini API<br/>(externa a AWS)"]
+
+  U -->|"HTTPS"| CF
+  CF --> SPA
+  U -.->|"HTTP: S3 website, ENABLE_CLOUDFRONT=false"| SPA
+  U -->|"REST"| APIGW
+  APIGW --> API
+  U -->|"presigned POST"| S3
+  API --> S3
+  API --> DDB
+  API -->|"StartExecution"| V
+  SFN <--> S3
+  VF --> DDB
+  SFN -.->|"MarkFailed"| DDB
+  V --> PORT
+  R --> PORT
+  D --> PORT
+  PORT --> AB --> BR
+  PORT --> GP --> GM
+  V -.-> SM
+  R -.-> SM
+  D -.-> SM
+```
+
+Observabilidad y costos:
+
+```mermaid
+flowchart LR
+  L["5 funciones Lambda"] -->|"logs y métricas EMF"| CW["CloudWatch<br/>Logs + Dashboard"]
+  L -->|"trazas"| XR["AWS X-Ray"]
+  SF["Step Functions"] -->|"trazas"| XR
+  SF -->|"logs de error"| CW
+  B["AWS Budgets<br/>alertas USD 10 y USD 25"] --> SNS["SNS"]
+```
+
+### 2. Pipeline de 4 etapas y guardia determinística
+
+```mermaid
+flowchart TD
+  IN["Logs y/o captura"] --> V["1. Vision<br/>copia los logs y lee la captura;<br/>si la lectura falla, sigue solo con logs"]
+  V --> R["2. Retrieve: RAG híbrido<br/>denso 512-dim + BM25, fusión RRF<br/>top 4 de 40 postmortems"]
+  R --> D["3. Diagnose<br/>borrador: grafo causal, citas y runbook"]
+  D --> Z
+
+  subgraph VERIFY["4. Verify: código determinístico, sin LLM"]
+    Z["Validación Zod de cada cita, nodo, arista y paso"] --> Q["Cada cita debe ser substring literal de su fuente"]
+    Q --> G["Se descartan nodos, aristas y pasos sin citas verificadas"]
+    G --> C["Filtro de comandos: un solo comando aws,<br/>sin encadenado, pipes, redirecciones ni variables"]
+  end
+
+  C --> X{"¿Evidencia suficiente<br/>para una causa raíz?"}
+  X -->|"sí"| OK["DIAGNOSED"]
+  X -->|"no"| NO["INSUFFICIENT_EVIDENCE<br/>rootCauseNodeId: null, runbook: null"]
+```
+
+`Verify` se abstiene si el modelo no encontró causa raíz, si no hay logs ni captura legible, si la causa raíz no tiene citas verificadas (o ninguna de un log, cuando hay logs), si quedan menos de 2 citas verificadas o si la confianza es menor a 0,3. Código: [`packages/backend/src/pipeline/verify.ts`](packages/backend/src/pipeline/verify.ts).
+
+## Servicios AWS utilizados
+
+Todos los recursos están en [`infra/lib/incident-lens-stack.ts`](infra/lib/incident-lens-stack.ts).
+
+| Servicio AWS | Rol en IncidentLens | Archivo / Recurso CDK | Guardrail de costo o seguridad |
+| --- | --- | --- | --- |
+| S3 (SPA) | Aloja el frontend | `SpaBucket` | Privado con CloudFront. En modo S3 website es de lectura pública y solo HTTP |
+| CloudFront (opcional) | HTTPS y CDN | `Distribution` | OAC, redirección a HTTPS, headers de seguridad, `PRICE_CLASS_100` |
+| API Gateway HTTP API | `POST /uploads`, `POST /incidents`, `GET /incidents/{id}` | `HttpApi`, `DefaultStage` | 5 RPS (burst 5); CORS limitado al sitio (en modo website, también `localhost:5173`) |
+| Lambda (Node 22, ARM64) | `Api`, `Vision`, `Retrieve`, `Diagnose`, `Verify` | `*Function`, `*Role` | Un rol por función; concurrencia reservada 5 por defecto |
+| Step Functions Express | Orquesta las 4 etapas | `Pipeline` | Timeout de 5 min; reintentos ante throttling; `MarkFailed` si una etapa falla |
+| S3 (artefactos) | Uploads, resultados e índice RAG | `ArtifactsBucket` | Sin acceso público, TLS obligatorio; `uploads/` y `runs/` expiran a los 7 días; subidas de hasta 2 MB |
+| DynamoDB | Estado, caché por SHA-256 y contador diario | `Table` | `PAY_PER_REQUEST`, TTL; `MAX_DAILY_LIVE_CALLS` (200 llamadas al modelo por día) y luego HTTP 429 |
+| Secrets Manager | API key de Gemini (solo con `gemini`) | `secretsmanager:GetSecretValue` | Solo `Vision`, `Retrieve` y `Diagnose`, solo ese secreto; CloudFormation no guarda su valor |
+| Amazon Bedrock | Inferencia y embeddings por defecto | `bedrock-policy.ts` | `bedrock:InvokeModel` acotado a cada modelo configurado |
+| CloudWatch | Métricas EMF, logs y dashboard | `Dashboard`, `*Logs` | Logs con retención de 1 semana |
+| X-Ray | Trazas de Lambda, Step Functions y subsegmentos propios | `tracing: ACTIVE`, `tracingEnabled` | Sin datos de ejecución en los logs de Step Functions |
+| Budgets + SNS | Alertas de gasto de la cuenta | `MonthlyBudget`, `BudgetAlerts` | Avisa a los USD 10 y 25 reales (no frena el gasto); email con `BUDGET_ALERT_EMAIL` |
+
+### Diseño Port/Adapter y CloudFront opcional
+
+- **`LLM_PROVIDER=bedrock|gemini`.** El pipeline solo conoce la interfaz `BedrockPort`. El default es Amazon Bedrock (`AwsBedrockPort`, Nova Lite + Titan Embed V2). `GeminiPort` usa `gemini-3.5-flash-lite` y `gemini-embedding-2`, con la key en Secrets Manager. Se elige por configuración: no hay conmutación automática.
+- **`ENABLE_CLOUDFRONT=true|false`.** El default es CloudFront con OAC; `false` sirve la SPA desde S3 website hosting.
+- **Por qué existen:** la cuenta AWS (plan Free, nueva) espera la verificación de CloudFront y Bedrock. Con `gemini` + S3 website el pipeline serverless corre en vivo en `us-east-2`. Los caminos de Bedrock y CloudFront están implementados, pero todavía no se probaron en vivo.
+
+## Resultados
+
+### Evaluación del pipeline con modelo real (30 casos, corrida local)
+
+Fuente: [`evals/report.live.md`](evals/report.live.md). El pipeline corre en la máquina local, con almacenamiento en memoria; solo el modelo (`gemini-3.5-flash-lite` + `gemini-embedding-2`) es real. Los casos son sintéticos y la recuperación se mide contra un corpus de muestra de **12** postmortems (`packages/backend/fixtures/corpus/`), no contra los 40 del despliegue.
+
+| Métrica | Valor | Base |
+| --- | --- | --- |
+| Recall@4 | 1.000 | casos con postmortem relevante |
+| MRR | 1.000 | casos con postmortem relevante |
+| Root Cause Accuracy | 91,3% | casos que debían diagnosticarse |
+| Citation Precision | 100% | citas del resultado final |
+| Draft Citation Acceptance | 85,2% | citas propuestas por el modelo |
+| Abstention Recall | 1.000 | casos que debían abstenerse |
+| Abstention Precision | 0,778 | abstenciones emitidas |
+| Abstention F1 | 0,875 | |
+| Citations Checked | 92 | |
+
+**El verificador descartó ~14,8% de las citas propuestas por el LLM (16 de 108) y el resultado final quedó con 92/92 citas literales.** Ese 100% es una garantía del diseño; la calidad del modelo se ve en el 85,2%. Los dos fallos fueron abstenciones en casos que debían diagnosticarse (`clear-02` y `clear-07`).
+
+### Ejecuciones en vivo contra la API en `us-east-2`
+
+Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor; no se reproducen desde el repositorio.
+
+| | Incidente #1: Checkout / PaymentsDB 504 | Incidente #2: logs insuficientes o ambiguos |
+| --- | --- | --- |
+| Estado | `DIAGNOSED` | `INSUFFICIENT_EVIDENCE` |
+| Resultado | 6 citas verificadas, 0 rechazadas | `rootCauseNodeId: null`, `runbook: null` |
+| `VISION` | 211 ms | 147 ms |
+| `RAG` | 1.198 ms | 660 ms |
+| `CONVERSE` | 4.593 ms | 1.243 ms |
+| `VERIFY` | 496 ms | 313 ms |
+| Suma de etapas | 6.498 ms | 2.363 ms |
+| Tokens (in / out) | 1.892 / 1.817 | 1.613 / 90 |
+
+## Limitaciones conocidas
+
+- **La API no tiene autenticación.** El throttling y el tope diario acotan el costo, no el acceso.
+- **Una cita literal no prueba causalidad:** `Verify` comprueba que el texto citado existe, no que sustente la conclusión.
+- **El filtro de comandos no bloquea operaciones destructivas** (por ejemplo `delete-*` o `terminate-*`). La marca *Read-Only* / *Mutating* la declara el modelo. Revisá cada comando antes de ejecutarlo.
+- Con `gemini`, los logs y capturas salen de AWS hacia Google. No envíes datos sensibles.
+- En modo S3 website, el sitio va por HTTP sin cifrar.
+- La evaluación no mide la lectura de capturas: sus dos casos con imagen usan un PNG en blanco.
+- Los resultados expiran a los 7 días.
+
+## Estructura del monorepo
+
+```text
+├── packages/
+│   ├── contracts/   # Schemas Zod, tipos, límites y BedrockPort
+│   ├── backend/     # 5 handlers Lambda, pipeline, RAG, adaptadores LLM
+│   └── frontend/    # SPA React + Vite + React Flow
+├── infra/           # Stack AWS CDK v2
+├── corpus/          # 40 postmortems sintéticos y 3 demos
+├── evals/           # 30 casos, métricas y reportes
+└── fixtures/        # IncidentResult de ejemplo
+```
+
+## Correr offline
+
+Requiere Node >= 22.12. No necesita credenciales.
 
 ```bash
 npm ci
 npm run typecheck
 npm test
-npx cdk synth        # no despliega ni necesita credenciales
+npm run eval:mock                             # modelo simulado, escribe evals/report.md
+npm run dev -w @incidentlens/frontend         # UI en modo Demo
 ```
 
-Configuración: copiar `.env.example` a `.env`, o pasar `-c KEY=valor` a `cdk`.
+## Desplegar en AWS con CDK v2
 
-## Estructura
+Requiere AWS CLI con credenciales. Los ejemplos son para Bash (en PowerShell: `$env:NOMBRE="valor"`).
 
-| Ruta | Contenido | Estado |
-| --- | --- | --- |
-| `packages/contracts/` | Schemas Zod, tipos, `BedrockPort`, `MockBedrockPort` | listo |
-| `fixtures/sample-result.json` | `IncidentResult` de ejemplo, validado por tests | listo |
-| `infra/` | Stack CDK | listo |
-| `packages/backend/` | `api` funcional; `vision`, `retrieve`, `diagnose`, `verify` son stubs | por implementar |
-| `packages/frontend/`, `corpus/`, `evals/` | solo `package.json` | por implementar |
+```bash
+npm ci
+export AWS_REGION=us-east-2
+npx cdk bootstrap                             # una vez por cuenta y región
+```
 
-## API
+**Opción A: Bedrock + CloudFront (default).** Requiere acceso a los modelos en Bedrock.
 
-| Ruta | Body | Respuesta |
-| --- | --- | --- |
-| `POST /uploads` | `UploadRequest` | `UploadResponse` (presigned POST, máx. 2 MB) |
-| `POST /incidents` | `IncidentInput` | `CreateIncidentResponse` |
-| `GET /incidents/{id}` | | `GetIncidentResponse` |
+```bash
+export BEDROCK_REGION=us-east-1
+export BEDROCK_MODEL_ID=us.amazon.nova-lite-v1:0
+export BEDROCK_EMBED_MODEL_ID=amazon.titan-embed-text-v2:0
 
-La API no tiene autenticación.
+npx cdk deploy
+npm run ingest -w @incidentlens/backend       # índice con embeddings Titan
+```
 
-## Convenciones para quienes implementen
+**Opción B: Gemini + Secrets Manager + S3 website.**
 
-- Importar tipos, límites, claves de S3/DynamoDB y nombres de métricas desde `@incidentlens/contracts`.
-- `rrfScore` es RRF **normalizado** a 0..1 (`normalizedRrf`).
-- Las aristas del grafo van de causa a efecto.
-- `parsedLogs` guarda las líneas citadas y su contexto (máx. 500), con el número de línea original.
-- Falta el adaptador real de `BedrockPort` (AWS SDK): va en `packages/backend/`.
-- El índice se sube a la raíz del bucket de artefactos como `runbooks-index.json`. Solo `uploads/` y `runs/` expiran.
-- Estado entre etapas: máx. 256 KB; los datos grandes van a `runs/<incidentId>/`.
-- Al agregar dependencias cambia `package-lock.json`; ante un conflicto, regenerarlo con `npm install`.
+```bash
+read -rs GEMINI_API_KEY && export GEMINI_API_KEY   # pegar la key; no queda en el historial
+aws secretsmanager create-secret \
+  --name incidentlens/gemini-api-key --secret-string "$GEMINI_API_KEY"
+
+npx cdk deploy -c LLM_PROVIDER=gemini \
+  -c GEMINI_SECRET_NAME=incidentlens/gemini-api-key \
+  -c ENABLE_CLOUDFRONT=false
+LLM_PROVIDER=gemini npm run ingest -w @incidentlens/backend
+```
+
+**Después, en ambas opciones**, con los outputs que imprime `cdk deploy`:
+
+```bash
+aws s3 cp packages/backend/dist/runbooks-index.json s3://<ArtifactsBucketName>/runbooks-index.json
+VITE_API_BASE_URL=<ApiUrl> npm run build -w @incidentlens/frontend
+aws s3 sync packages/frontend/dist s3://<SpaBucketName> --delete
+# Solo con CloudFront:
+aws cloudfront create-invalidation --distribution-id <DistributionId> --paths "/*"
+```
+
+Opciones útiles (`-c CLAVE=valor` o archivo `.env`, ver [`.env.example`](.env.example)):
+
+- `RESERVED_CONCURRENCY=none`: para cuentas con cuota baja de concurrencia.
+- `BUDGET_ALERT_EMAIL=...`: recibe las alertas de presupuesto.
+
+Detalles del pipeline y la ingesta: [`packages/backend/README.md`](packages/backend/README.md).
+
+## Capturas de pantalla
+
+### App en vivo
+
+![App en vivo en AWS](docs/screenshots/app-live.png)
+
+### Trazas en AWS X-Ray
+
+![Trazas en X-Ray](docs/screenshots/xray-traces.png)
+
+### Métricas EMF en CloudWatch
+
+![Dashboard de métricas EMF](docs/screenshots/cloudwatch-emf.png)
