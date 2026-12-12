@@ -23,7 +23,7 @@ import {
 } from "@incidentlens/contracts";
 import { z } from "zod";
 import { intEnv } from "../env";
-import { parseLogs, sha256Hex, splitLines } from "../logs/parser";
+import { MAX_FIELD_CHARS, parseLogs, sha256Hex, splitLines } from "../logs/parser";
 import type { PipelineDeps } from "../runtime/deps";
 import { getJson, getText, putJson } from "../runtime/store";
 import {
@@ -73,6 +73,8 @@ export interface VerifyParams {
   timings: StageTiming[];
   usage: TokenUsage;
   minVerifiedCitations?: number;
+  /** True when the screenshot was analysed; without logs it is the only observation of the incident. */
+  screenshotAnalysed?: boolean;
 }
 
 export interface VerifyOutcome {
@@ -82,6 +84,9 @@ export interface VerifyOutcome {
   /** Citations in the draft, verified or not. */
   citationsProposed: number;
 }
+
+/** Pipes, redirections and variable expansion, which the contract's command check lets through. */
+const SHELL_SYNTAX = /[|<>$\\]/;
 
 const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -127,7 +132,10 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
       if (c.sourceType === "LOG") {
         const line = rawLines[c.lineNumber - 1];
         if (line === undefined || !line.trim()) return ["UNKNOWN_SOURCE", `Log line ${c.lineNumber} does not exist.`];
-        if (!line.includes(c.quote)) return ["QUOTE_MISMATCH", `Quote is not in log line ${c.lineNumber} verbatim.`];
+        // Only the part of a line that the result keeps (and the user can see) can be cited.
+        if (!line.slice(0, MAX_FIELD_CHARS).includes(c.quote)) {
+          return ["QUOTE_MISMATCH", `Quote is not in log line ${c.lineNumber} verbatim.`];
+        }
         return undefined;
       }
       const pm = retrieved.find((p) => p.id === c.postmortemId);
@@ -176,6 +184,7 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
   const reasons: string[] = [];
   if (Object.keys(draft).length === 0) reasons.push("the model did not return a usable answer");
   else if (draft.status === "INSUFFICIENT_EVIDENCE") reasons.push("the model found no root cause in the evidence");
+  else if (!hasLogs && !params.screenshotAnalysed) reasons.push("neither logs nor a readable screenshot were available");
   else if (!root) reasons.push("no root cause is backed by a verified citation");
   else {
     if (citations.length < minCitations) {
@@ -227,7 +236,7 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
       continue;
     }
     const step = RunbookStepSchema.safeParse({ ...parsed.data, order: steps.length + 1, verified: true, citationIds });
-    if (step.success) steps.push(step.data);
+    if (step.success && !SHELL_SYNTAX.test(step.data.command)) steps.push(step.data);
     else reject(`${parsed.data.title}: ${parsed.data.command}`, "UNSAFE_COMMAND", "Not a single plain AWS CLI command.");
   }
 
@@ -336,6 +345,7 @@ export async function runVerify(deps: PipelineDeps, state: PipelineState): Promi
       inputTokens: (vision?.usage.inputTokens ?? 0) + diagnosis.usage.inputTokens,
       outputTokens: (vision?.usage.outputTokens ?? 0) + diagnosis.usage.outputTokens,
     },
+    screenshotAnalysed: vision?.mode === "VISION",
     minVerifiedCitations: intEnv("MIN_VERIFIED_CITATIONS", DEFAULT_MIN_VERIFIED_CITATIONS),
   });
   outcome.result.timings.push({ stage: "VERIFY", durationMs: Math.max(0, Math.round(deps.now() - started)) });
