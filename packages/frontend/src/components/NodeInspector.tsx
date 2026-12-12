@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   CausalNode,
   IncidentResult,
@@ -9,7 +9,6 @@ import type {
 } from "@incidentlens/contracts";
 import {
   BookOpen,
-  Check,
   Copy,
   FileText,
   Info,
@@ -19,6 +18,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { findCorpusPostmortem } from "../data/demos";
+import { copyText } from "../lib/clipboard";
 
 interface NodeInspectorProps {
   result: IncidentResult;
@@ -63,7 +63,8 @@ function levelBadge(level: ParsedLogLine["level"]) {
 
 export function NodeInspector({ result, selectedNode, onSelectNode }: NodeInspectorProps) {
   const [showAllLogs, setShowAllLogs] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyState, setCopyState] = useState<{ key: string; ok: boolean } | null>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
   const [expandedPmId, setExpandedPmId] = useState<string | null>(null);
 
   const citationMap = useMemo(
@@ -138,16 +139,16 @@ export function NodeInspector({ result, selectedNode, onSelectNode }: NodeInspec
     }));
   }, [result.runbook, selectedNode]);
 
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+
+  const abstained = result.status === "INSUFFICIENT_EVIDENCE";
+
   const handleCopy = async (key: string, command: string) => {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopiedKey(key);
-      window.setTimeout(() => {
-        setCopiedKey((prev) => (prev === key ? null : prev));
-      }, 1800);
-    } catch {
-      // Clipboard API unavailable in restricted contexts
-    }
+    const ok = await copyText(command);
+    window.clearTimeout(copyTimer.current);
+    setCopyState({ key, ok });
+    // The failure notice stays longer so there is time to read it.
+    copyTimer.current = window.setTimeout(() => setCopyState(null), ok ? 2_000 : 4_000);
   };
 
   return (
@@ -303,12 +304,17 @@ export function NodeInspector({ result, selectedNode, onSelectNode }: NodeInspec
                         : "border-slate-800 bg-slate-950/60"
                     }`}
                   >
+                    {abstained && (
+                      <div className="mb-2 inline-block rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                        Candidate only · Not used (abstained)
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className="rounded bg-violet-500/20 border border-violet-500/40 px-2 py-0.5 font-mono text-[11px] font-bold text-violet-200">
                           #{pm.id}
                         </span>
-                        {isNodeLinked && (
+                        {isNodeLinked && !abstained && (
                           <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                             Node Citation
                           </span>
@@ -390,7 +396,8 @@ export function NodeInspector({ result, selectedNode, onSelectNode }: NodeInspec
               <div className="text-xs font-medium text-slate-300">{result.runbook.title}</div>
               {runbookSteps.map(({ step, isNodeLinked }: { step: RunbookStep; isNodeLinked: boolean }) => {
                 const key = `step-${step.order}`;
-                const copied = copiedKey === key;
+                const copied = copyState?.key === key && copyState.ok;
+                const copyFailed = copyState?.key === key && !copyState.ok;
                 return (
                   <div
                     key={step.order}
@@ -429,7 +436,7 @@ export function NodeInspector({ result, selectedNode, onSelectNode }: NodeInspec
                     </div>
 
                     <div className="flex items-start justify-between gap-2 rounded-md border border-slate-800 bg-slate-900/90 p-2">
-                      <code className="font-mono text-[11px] text-emerald-300 break-all">
+                      <code className="select-all font-mono text-[11px] text-emerald-300 break-all">
                         {step.command}
                       </code>
                       <button
@@ -439,10 +446,7 @@ export function NodeInspector({ result, selectedNode, onSelectNode }: NodeInspec
                         title="Copy AWS CLI command"
                       >
                         {copied ? (
-                          <>
-                            <Check className="h-3 w-3 text-emerald-400" />
-                            Copied
-                          </>
+                          <span className="text-emerald-300">Copied ✓</span>
                         ) : (
                           <>
                             <Copy className="h-3 w-3" />
@@ -451,6 +455,11 @@ export function NodeInspector({ result, selectedNode, onSelectNode }: NodeInspec
                         )}
                       </button>
                     </div>
+                    {copyFailed && (
+                      <p role="alert" className="mt-1.5 text-[11px] text-amber-300">
+                        Copy failed. Click the command to select it, then copy it manually.
+                      </p>
+                    )}
 
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
                       <span className="inline-flex items-center gap-1 text-emerald-400">
