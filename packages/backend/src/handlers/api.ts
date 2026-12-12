@@ -18,6 +18,7 @@ import {
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
 import { logEvent } from "../observability/emf";
 import { traced } from "../observability/xray";
+import { COMMAND_POLICY_VERSION } from "../pipeline/command-policy";
 import { reserveLiveCalls } from "../pipeline/daily-cap";
 import { type ApiDeps, getDeps } from "../runtime/deps";
 import { getJson, putJson } from "../runtime/store";
@@ -59,14 +60,14 @@ async function createUpload(deps: ApiDeps, body: unknown) {
 }
 
 /**
- * SHA-256 over the evidence, the uploaded bytes and the models, so a model change misses the cache.
+ * SHA-256 over the evidence, the uploaded bytes, the models and the command policy, so changing either misses the cache.
  * `occurredAt` is left out: clients stamp it per submission and it would make every key unique.
  */
 async function computeCacheKey(deps: ApiDeps, input: IncidentInput): Promise<string | undefined> {
   const hash = createHash("sha256");
   const { modelId, embedModelId } = deps.config;
   const { logsKey, screenshotKey, title, service, description, logs } = input;
-  hash.update(JSON.stringify([modelId, embedModelId, title, service, description, logs]));
+  hash.update(JSON.stringify([COMMAND_POLICY_VERSION, modelId, embedModelId, title, service, description, logs]));
   for (const key of [logsKey, screenshotKey]) {
     if (!key) {
       hash.update("-");

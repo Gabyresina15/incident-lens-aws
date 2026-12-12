@@ -163,6 +163,15 @@ describe("verifier", () => {
     expect(result.runbook).toBeNull();
   });
 
+  it("drops a destructive step, reports it and keeps the diagnosis", () => {
+    const d = draft();
+    d.runbook.steps.push({ order: 2, title: "Recreate table", command: "aws dynamodb delete-table --table-name orders", readOnly: true, citationIds: ["c1"] });
+    const { result } = verify(d);
+    expect(result.status).toBe("DIAGNOSED");
+    expect(result.runbook?.steps.map((s) => s.title)).toEqual(["Check connections"]);
+    expect(result.rejectedClaims).toMatchObject([{ reason: "UNSAFE_COMMAND", detail: "Destructive or arbitrary-execution AWS operation." }]);
+  });
+
   it("removes unsafe or unsupported runbook steps", () => {
     const d = draft();
     d.runbook.steps.push(

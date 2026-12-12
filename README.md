@@ -21,7 +21,7 @@ Ante un incidente en producción, un equipo SRE/DevOps tiene que cruzar logs, gr
 
 - **Entrada multimodal:** logs y/o una captura de alarmas (PNG, JPEG o WEBP).
 - **Grafo causal interactivo:** cada nodo y arista conserva solo citas que aparecen **literalmente** en la línea de log o en el postmortem citado.
-- **Runbook acotado:** cada paso es un único comando `aws`, sin encadenado, pipes, redirecciones ni variables. Nada se ejecuta solo: se copia y lo revisa una persona.
+- **Runbook acotado:** cada paso es un único comando `aws`, sin encadenado, pipes, redirecciones ni variables, y se descartan las operaciones de borrado y de ejecución arbitraria. Nada se ejecuta solo: se copia y lo revisa una persona.
 - **Abstención explícita:** si la evidencia no alcanza, responde `INSUFFICIENT_EVIDENCE` en lugar de adivinar.
 
 **Probarlo:** los botones *Demo Presets* muestran tres análisis pregrabados (`corpus/demos/`). Para un análisis real, elegí el modo **Live**, abrí **Logs & Screenshot Modal** y pegá tus logs. Usá solo datos de prueba.
@@ -101,7 +101,7 @@ flowchart TD
   subgraph VERIFY["4. Verify: código determinístico, sin LLM"]
     Z["Validación Zod de cada cita, nodo, arista y paso"] --> Q["Cada cita debe ser substring literal de su fuente"]
     Q --> G["Se descartan nodos, aristas y pasos sin citas verificadas"]
-    G --> C["Filtro de comandos: un solo comando aws,<br/>sin encadenado, pipes, redirecciones ni variables"]
+    G --> C["Filtro de comandos: un solo comando aws,<br/>sin encadenado, pipes, redirecciones ni variables,<br/>sin borrado ni ejecución arbitraria"]
   end
 
   C --> X{"¿Evidencia suficiente<br/>para una causa raíz?"}
@@ -175,7 +175,7 @@ Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor; no se repr
 
 - **La API no tiene autenticación.** El throttling y el tope diario acotan el costo, no el acceso.
 - **Una cita literal no prueba causalidad:** `Verify` comprueba que el texto citado existe, no que sustente la conclusión.
-- **El filtro de comandos no bloquea operaciones destructivas** (por ejemplo `delete-*` o `terminate-*`). La marca *Read-Only* / *Mutating* la declara el modelo. Revisá cada comando antes de ejecutarlo.
+- **El filtro de comandos es una lista de bloqueo, no una garantía:** descarta borrados (`delete-*`, `terminate-*`, `s3 rm`, etc.) y ejecución arbitraria (`ssm send-command`, `execute-statement`, etc.), pero deja pasar mitigaciones que modifican recursos (`disable-rule`, `put-function-concurrency`, `reboot-*`, `stop-*`) y cambios de permisos o configuración. La marca *Read-Only* / *Mutating* la declara el modelo. Revisá cada comando antes de ejecutarlo. Reglas: [`command-policy.ts`](packages/backend/src/pipeline/command-policy.ts).
 - Con `gemini`, los logs y capturas salen de AWS hacia Google. No envíes datos sensibles.
 - En modo S3 website, el sitio va por HTTP sin cifrar.
 - La evaluación no mide la lectura de capturas: sus dos casos con imagen usan un PNG en blanco.
