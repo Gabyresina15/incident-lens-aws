@@ -6,6 +6,8 @@ export interface StackConfig {
   budgetAlertEmail?: string;
   /** Per function. `undefined` reserves nothing. */
   reservedConcurrency?: number;
+  /** `false` serves the SPA from S3 website hosting, for accounts that cannot create distributions yet. */
+  enableCloudFront: boolean;
 }
 
 const DEFAULT_RESERVED_CONCURRENCY = 5;
@@ -31,5 +33,15 @@ export function loadStackConfig(node: Node, env: Record<string, string | undefin
     }
   }
 
-  return { bedrock, budgetAlertEmail: read("BUDGET_ALERT_EMAIL"), reservedConcurrency };
+  const cloudFront = read("ENABLE_CLOUDFRONT")?.toLowerCase() ?? "true";
+  if (cloudFront !== "true" && cloudFront !== "false") {
+    throw new Error(`ENABLE_CLOUDFRONT must be "true" or "false", got ${cloudFront}`);
+  }
+
+  return {
+    bedrock,
+    budgetAlertEmail: read("BUDGET_ALERT_EMAIL"),
+    reservedConcurrency,
+    enableCloudFront: cloudFront === "true",
+  };
 }

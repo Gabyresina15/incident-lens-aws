@@ -31,6 +31,9 @@ import type { Construct } from "constructs";
 import { invokeModelStatements } from "./bedrock-policy";
 import type { StackConfig } from "./config";
 
+/** Vite dev server, allowed only while the SPA is served from S3 website hosting. */
+const DEV_ORIGIN = "http://localhost:5173";
+
 const repoPath = (path: string) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 
 export interface IncidentLensStackProps extends StackProps {
@@ -40,32 +43,45 @@ export interface IncidentLensStackProps extends StackProps {
 export class IncidentLensStack extends Stack {
   constructor(scope: Construct, id: string, props: IncidentLensStackProps) {
     super(scope, id, props);
-    const { bedrock, budgetAlertEmail, reservedConcurrency } = props.config;
+    const { bedrock, budgetAlertEmail, reservedConcurrency, enableCloudFront } = props.config;
 
     // ---------- Static site ----------
     const spaBucket = new s3.Bucket(this, "SpaBucket", {
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
-      enforceSSL: true,
+      ...(enableCloudFront
+        ? { blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL, enforceSSL: true }
+        : {
+            // No enforceSSL here: S3 website endpoints only speak HTTP, so it would deny every visit.
+            websiteIndexDocument: "index.html",
+            websiteErrorDocument: "index.html",
+            publicReadAccess: true,
+            blockPublicAccess: s3.BlockPublicAccess.BLOCK_ACLS_ONLY,
+          }),
     });
 
-    const distribution = new cloudfront.Distribution(this, "Distribution", {
-      defaultRootObject: "index.html",
-      priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
-      defaultBehavior: {
-        origin: S3BucketOrigin.withOriginAccessControl(spaBucket),
-        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-        responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
-      },
-      // SPA routing: S3 answers 403 for unknown keys.
-      errorResponses: [403, 404].map((httpStatus) => ({
-        httpStatus,
-        responseHttpStatus: 200,
-        responsePagePath: "/index.html",
-        ttl: Duration.seconds(0),
-      })),
-    });
-    const siteOrigin = `https://${distribution.distributionDomainName}`;
+    const distribution = enableCloudFront
+      ? new cloudfront.Distribution(this, "Distribution", {
+          defaultRootObject: "index.html",
+          priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+          defaultBehavior: {
+            origin: S3BucketOrigin.withOriginAccessControl(spaBucket),
+            viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+            responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+          },
+          // SPA routing: S3 answers 403 for unknown keys.
+          errorResponses: [403, 404].map((httpStatus) => ({
+            httpStatus,
+            responseHttpStatus: 200,
+            responsePagePath: "/index.html",
+            ttl: Duration.seconds(0),
+          })),
+        })
+      : undefined;
+
+    const siteUrl = distribution
+      ? `https://${distribution.distributionDomainName}`
+      : spaBucket.bucketWebsiteUrl;
+    const allowedOrigins = distribution ? [siteUrl] : [siteUrl, DEV_ORIGIN];
 
     // ---------- Data ----------
     const artifacts = new s3.Bucket(this, "ArtifactsBucket", {
@@ -73,7 +89,7 @@ export class IncidentLensStack extends Stack {
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       cors: [
-        { allowedMethods: [s3.HttpMethods.POST], allowedOrigins: [siteOrigin], allowedHeaders: ["*"] },
+        { allowedMethods: [s3.HttpMethods.POST], allowedOrigins, allowedHeaders: ["*"] },
       ],
       // Scoped by prefix so runbooks-index.json never expires.
       lifecycleRules: [UPLOADS_PREFIX, RUNS_PREFIX].map((prefix) => ({
@@ -227,7 +243,7 @@ export class IncidentLensStack extends Stack {
     const httpApi = new apigw.HttpApi(this, "HttpApi", {
       createDefaultStage: false,
       corsPreflight: {
-        allowOrigins: [siteOrigin],
+        allowOrigins: allowedOrigins,
         allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST],
         allowHeaders: ["content-type"],
       },
@@ -296,9 +312,9 @@ export class IncidentLensStack extends Stack {
 
     // ---------- Outputs ----------
     const outputs: Record<string, string> = {
-      SiteUrl: siteOrigin,
+      SiteUrl: siteUrl,
       ApiUrl: stage.url,
-      DistributionId: distribution.distributionId,
+      ...(distribution && { DistributionId: distribution.distributionId }),
       SpaBucketName: spaBucket.bucketName,
       ArtifactsBucketName: artifacts.bucketName,
       TableName: table.tableName,

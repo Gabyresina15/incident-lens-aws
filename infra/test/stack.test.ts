@@ -7,8 +7,8 @@ import { IncidentLensStack } from "../lib/incident-lens-stack";
 // Skip esbuild bundling: these tests only look at the template.
 const context = { "aws:cdk:bundling-stacks": [] };
 
-function synth(env: Record<string, string> = {}) {
-  const app = new App({ context });
+function synth(env: Record<string, string> = {}, extraContext: Record<string, string> = {}) {
+  const app = new App({ context: { ...context, ...extraContext } });
   const stack = new IncidentLensStack(app, "Test", { config: loadStackConfig(app.node, env) });
   return Template.fromStack(stack);
 }
@@ -117,5 +117,65 @@ describe("IncidentLensStack", () => {
     for (const fn of Object.values(t.findResources("AWS::Lambda::Function"))) {
       expect(fn.Properties.ReservedConcurrentExecutions).toBeUndefined();
     }
+  });
+});
+
+describe("ENABLE_CLOUDFRONT=false", () => {
+  let template: Template;
+  let spaBucketId: string;
+  let websiteUrl: unknown;
+  beforeAll(() => {
+    template = synth({ ENABLE_CLOUDFRONT: "false" });
+    const websites = template.findResources("AWS::S3::Bucket", {
+      Properties: { WebsiteConfiguration: { IndexDocument: "index.html", ErrorDocument: "index.html" } },
+    });
+    expect(Object.keys(websites)).toHaveLength(1);
+    spaBucketId = Object.keys(websites)[0]!;
+    websiteUrl = { "Fn::GetAtt": [spaBucketId, "WebsiteURL"] };
+  });
+
+  it("synthesizes without CloudFront and exposes the S3 website URL", () => {
+    template.resourceCountIs("AWS::CloudFront::Distribution", 0);
+    template.resourceCountIs("AWS::CloudFront::OriginAccessControl", 0);
+    expect(template.findOutputs("SiteUrl").SiteUrl?.Value).toEqual(websiteUrl);
+    expect(template.findOutputs("DistributionId")).toEqual({});
+  });
+
+  it("is also switched off by CDK context, which wins over the environment", () => {
+    const t = synth({ ENABLE_CLOUDFRONT: "true" }, { ENABLE_CLOUDFRONT: "false" });
+    t.resourceCountIs("AWS::CloudFront::Distribution", 0);
+  });
+
+  it("makes only the SPA bucket public, readable over plain HTTP", () => {
+    const policies = Object.values(template.findResources("AWS::S3::BucketPolicy")).map((p) => ({
+      bucket: p.Properties.Bucket.Ref as string,
+      statements: p.Properties.PolicyDocument.Statement as { Effect: string; Action: unknown }[],
+    }));
+    const spa = policies.find((p) => p.bucket === spaBucketId)!;
+    // A single Allow s3:GetObject, and no HTTPS-only Deny that would block the website endpoint.
+    expect(spa.statements).toEqual([
+      expect.objectContaining({ Effect: "Allow", Action: "s3:GetObject", Principal: { AWS: "*" } }),
+    ]);
+    for (const [id, bucket] of Object.entries(template.findResources("AWS::S3::Bucket"))) {
+      const isSpa = id === spaBucketId;
+      expect(bucket.Properties.PublicAccessBlockConfiguration).toMatchObject({
+        BlockPublicPolicy: !isSpa,
+        RestrictPublicBuckets: !isSpa,
+      });
+    }
+  });
+
+  it("allows the website and the local dev server in both CORS configurations", () => {
+    const origins = [websiteUrl, "http://localhost:5173"];
+    template.hasResourceProperties("AWS::ApiGatewayV2::Api", {
+      CorsConfiguration: { AllowOrigins: origins },
+    });
+    template.hasResourceProperties("AWS::S3::Bucket", {
+      CorsConfiguration: { CorsRules: [Match.objectLike({ AllowedOrigins: origins })] },
+    });
+  });
+
+  it("rejects values other than true or false", () => {
+    expect(() => synth({ ENABLE_CLOUDFRONT: "no" })).toThrow(/ENABLE_CLOUDFRONT/);
   });
 });

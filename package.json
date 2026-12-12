@@ -16,6 +16,8 @@
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "eval:mock": "npm run eval:mock --workspaces --if-present",
     "synth": "cdk synth --quiet"
   },
   "devDependencies": {
