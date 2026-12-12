@@ -9,13 +9,13 @@ import { renderReport } from "./report";
 import { runEval } from "./run";
 
 const { values } = parseArgs({
-  options: { mock: { type: "boolean", default: false }, out: { type: "string" }, "corpus-dir": { type: "string" } },
+  options: { mock: { type: "boolean", default: false }, out: { type: "string" } },
 });
 const mode = values.mock ? "mock" : "live";
 const defaultOut = mode === "mock" ? "../report.md" : "../report.live.md";
 const out = values.out ?? fileURLToPath(new URL(defaultOut, import.meta.url));
 
-const outcomes = await runEval(loadGolden(), { mode, corpusDir: values["corpus-dir"] });
+const outcomes = await runEval(loadGolden(), { mode });
 const metrics = computeMetrics(outcomes);
 const config = loadBedrockConfig();
 writeFileSync(

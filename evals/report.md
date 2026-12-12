@@ -19,7 +19,7 @@ The mock replaces the model with fixed rules, so these numbers measure the deter
 | Verbatim citation precision | 100.0% | 112 citations in final results |
 | Abstention F1 | 0.923 | precision 1.000, recall 0.857 |
 
-The verifier accepted 87.5% of the citations the model drafted; the rest were removed before the result.
+The verifier accepted 86.8% of the citations the model drafted; the rest were removed before the result.
 
 ## By category
 
@@ -49,7 +49,7 @@ The verifier accepted 87.5% of the citations the model drafted; the rest were re
 | multi-hop-05 | DIAGNOSED | DIAGNOSED | payments-provider | 1.000 | 4 / 4 | yes |
 | multi-hop-06 | DIAGNOSED | DIAGNOSED | orders-db | 1.000 | 7 / 8 | yes |
 | multi-hop-07 | DIAGNOSED | DIAGNOSED | sessions-table | 1.000 | 6 / 7 | yes |
-| multi-hop-08 | DIAGNOSED | DIAGNOSED | internal-dns | 1.000 | 6 / 6 | yes |
+| multi-hop-08 | DIAGNOSED | DIAGNOSED | internal-dns | 1.000 | 6 / 7 | yes |
 | noisy-01 | DIAGNOSED | DIAGNOSED | orders-db | 1.000 | 6 / 7 | yes |
 | noisy-02 | DIAGNOSED | DIAGNOSED | kafka-broker | 1.000 | 7 / 8 | yes |
 | noisy-03 | DIAGNOSED | DIAGNOSED | payments-provider | 1.000 | 4 / 5 | yes |

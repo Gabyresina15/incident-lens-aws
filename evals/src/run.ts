@@ -22,17 +22,13 @@ import type { CaseOutcome } from "./metrics";
 
 export type EvalMode = "mock" | "live";
 
-/** A tiny valid PNG header followed by filler; the mock only looks at the bytes, live models get a blank image. */
-const SCREENSHOT = Uint8Array.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
-  0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49,
-  0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00,
-  0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
-]);
+/** A valid 1x1 white PNG: the mock only looks at the bytes, live models get a blank image. */
+const SCREENSHOT = Uint8Array.from(
+  Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=", "base64"),
+);
 
 export interface EvalRunOptions {
   mode: EvalMode;
-  corpusDir?: string;
 }
 
 /**
@@ -53,7 +49,8 @@ export async function runEval(cases: GoldenCase[], options: EvalRunOptions): Pro
     log: () => {},
   };
 
-  const corpus = readCorpus(options.corpusDir ?? SAMPLE_CORPUS_DIR);
+  // The golden labels name postmortems of the sample corpus, so no other corpus can be scored.
+  const corpus = readCorpus(SAMPLE_CORPUS_DIR);
   await putJson(store, RUNBOOKS_INDEX_KEY, await buildIndex(corpus, bedrock, bedrock.config.embedModelId));
 
   const outcomes: CaseOutcome[] = [];
