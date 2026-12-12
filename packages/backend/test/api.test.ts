@@ -89,8 +89,25 @@ describe("POST /incidents", () => {
     expect(deps.executions).toHaveLength(1);
     expect((await deps.table.get(usagePk(NOW)))?.count).toBe(2);
 
+    const restamped = await request(deps, "POST /incidents", { ...input, occurredAt: "2026-11-03T10:20:00.000Z" });
+    expect(restamped.body).toEqual({ incidentId: first.incidentId, state: "COMPLETED", cacheHit: true });
+
     const changed = await request(deps, "POST /incidents", { ...input, logs: `${LOGS}\n` });
     expect(changed.body.cacheHit).toBe(false);
+  });
+
+  it("ignores a cache entry whose incident has expired", async () => {
+    const deps = makeDeps();
+    await seedIndex(deps);
+    const input = { title: "Checkout requests timing out", logs: LOGS };
+    const first = CreateIncidentResponseSchema.parse((await request(deps, "POST /incidents", input)).body);
+    await runPipeline(deps, deps.executions[0]!);
+    const incident = (await deps.table.get(incidentPk(first.incidentId)))!;
+    await deps.table.put({ ...incident, expiresAt: Math.floor(deps.now() / 1000) - 1 });
+
+    const again = await request(deps, "POST /incidents", input);
+    expect(again.status).toBe(202);
+    expect(again.body.incidentId).not.toBe(first.incidentId);
   });
 
   it("keys the cache on the uploaded bytes, not on the upload key", async () => {

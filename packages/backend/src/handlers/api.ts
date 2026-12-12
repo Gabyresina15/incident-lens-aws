@@ -59,12 +59,15 @@ async function createUpload(deps: ApiDeps, body: unknown) {
   return json(201, { key, url, fields, maxBytes: MAX_UPLOAD_BYTES, expiresInSeconds: UPLOAD_URL_TTL_SECONDS });
 }
 
-/** SHA-256 over the request, the uploaded bytes and the models, so a model change misses the cache. */
+/**
+ * SHA-256 over the evidence, the uploaded bytes and the models, so a model change misses the cache.
+ * `occurredAt` is left out: clients stamp it per submission and it would make every key unique.
+ */
 async function computeCacheKey(deps: ApiDeps, input: IncidentInput): Promise<string | undefined> {
   const hash = createHash("sha256");
   const { modelId, embedModelId } = loadBedrockConfig();
-  const { logsKey, screenshotKey, title, service, description, occurredAt, logs } = input;
-  hash.update(JSON.stringify([modelId, embedModelId, title, service, description, occurredAt, logs]));
+  const { logsKey, screenshotKey, title, service, description, logs } = input;
+  hash.update(JSON.stringify([modelId, embedModelId, title, service, description, logs]));
   for (const key of [logsKey, screenshotKey]) {
     if (!key) {
       hash.update("-");
@@ -89,7 +92,10 @@ async function createIncident(deps: ApiDeps, body: unknown) {
 
   // Cached answers cost nothing, so they are served even after the daily cap is reached.
   const cached = await getItem(deps, cachePk(cacheKey));
-  if (cached) return json(200, { incidentId: cached.incidentId, state: "COMPLETED", cacheHit: true });
+  // The cache entry is written after the incident, so it can outlive it by the length of a run.
+  if (cached && (await getItem(deps, incidentPk(String(cached.incidentId))))) {
+    return json(200, { incidentId: cached.incidentId, state: "COMPLETED", cacheHit: true });
+  }
 
   if (!(await reserveLiveCalls(deps.table, liveCallsFor(input.data), deps.now()))) {
     logEvent("WARN", "daily live Bedrock call cap reached", {}, deps.log);
