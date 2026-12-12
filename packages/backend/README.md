@@ -42,5 +42,4 @@ variables. `LLM_PROVIDER=gemini` uses `GeminiPort` (REST, no SDK) behind the sam
 - Lambda reads the key from the Secrets Manager secret named by `GEMINI_SECRET_NAME`; local runs use `GEMINI_API_KEY`.
 - Gemini and Titan vectors are not comparable: run `ingest` again and upload the index after switching.
   With a mismatched index, retrieval falls back to lexical search.
-- Since 2026-12-01 Google serves `gemini-2.5-flash` requests with `gemini-3.5-flash-lite`; set
-  `GEMINI_MODEL_ID` to the model you actually want.
+- Defaults: `gemini-3.5-flash-lite` and `gemini-embedding-2` (512 dimensions).

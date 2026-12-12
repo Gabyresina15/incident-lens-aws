@@ -84,7 +84,7 @@ describe("GeminiPort.converse", () => {
 
     const [call] = calls;
     expect(call!.url).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
     );
     expect(call!.url).not.toContain(KEY);
     expect(call!.headers["x-goog-api-key"]).toBe(KEY);
@@ -100,13 +100,13 @@ describe("GeminiPort.converse", () => {
         },
         { role: "model", parts: [{ text: "a chart" }] },
       ],
-      generationConfig: { maxOutputTokens: 800, temperature: 0 },
+      generationConfig: { maxOutputTokens: 800 },
     });
     expect(out).toMatchObject({
       text: "ok",
       stopReason: "end_turn",
       usage: { inputTokens: 120, outputTokens: 30 },
-      modelId: "gemini-2.5-flash",
+      modelId: "gemini-3.5-flash-lite",
     });
   });
 
@@ -117,6 +117,15 @@ describe("GeminiPort.converse", () => {
       maxTokens: 10,
     });
     expect(calls[0]!.body.contents[0].parts[0].inlineData.mimeType).toBe(`image/${format}`);
+  });
+
+  it("passes temperature to models that still honor it", async () => {
+    const { fetch, calls } = fakeFetch(answer("ok"));
+    await port({ fetch, env: { GEMINI_MODEL_ID: "gemini-2.5-flash-lite" } }).instance.converse({
+      ...hello,
+      temperature: 0,
+    });
+    expect(calls[0]!.body.generationConfig).toEqual({ maxOutputTokens: 321, temperature: 0 });
   });
 
   it("asks thinking models for low effort, adds headroom and omits temperature", async () => {
@@ -157,7 +166,7 @@ describe("GeminiPort.converse", () => {
   it("logs when Google serves a different model than the one requested", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const { fetch } = fakeFetch(answer("ok", { modelVersion: "gemini-3.5-flash-lite" }));
-    await port({ fetch }).instance.converse(hello);
+    await port({ fetch, env: { GEMINI_MODEL_ID: "gemini-2.5-flash" } }).instance.converse(hello);
     expect(log.mock.calls[0]![0]).toContain('"served":"gemini-3.5-flash-lite"');
   });
 
@@ -217,10 +226,10 @@ describe("GeminiPort.embed", () => {
     const { fetch, calls } = fakeFetch(vector(EMBED_DIMENSIONS));
     const out = await port({ fetch }).instance.embed("disk full");
     expect(calls[0]!.url).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:embedContent",
     );
     expect(calls[0]!.body).toEqual({
-      model: "models/gemini-embedding-001",
+      model: "models/gemini-embedding-2",
       content: { parts: [{ text: "disk full" }] },
       outputDimensionality: 512,
     });
@@ -328,7 +337,7 @@ describe("createLlmPort", () => {
     expect(instance).toBeInstanceOf(GeminiPort);
     expect(instance.config).toMatchObject({
       modelId: "gemini-3.5-flash-lite",
-      embedModelId: "gemini-embedding-001",
+      embedModelId: "gemini-embedding-2",
       embedDimensions: 512,
     });
   });

@@ -17,7 +17,7 @@ import { GEMINI_DEFAULTS } from "./defaults";
 import { createApiKeySource, type SecretsClientLike } from "./gemini-api-key";
 
 const BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models";
-/** gemini-embedding-001 reads at most 2,048 tokens. */
+/** Stays within the input limit of gemini-embedding-001 (2,048 tokens), the smaller of the two models. */
 const MAX_EMBED_CHARS = 8_000;
 /** Models that think by default spend part of maxOutputTokens on it, so they get this much extra. */
 const THINKING_HEADROOM_TOKENS = 1_024;
@@ -172,7 +172,7 @@ export class GeminiPort implements BedrockPort {
     if (!Array.isArray(values) || values.length !== embedDimensions || !values.every((v) => Number.isFinite(v))) {
       throw new Error(`Embedding model did not return ${embedDimensions} numbers`);
     }
-    // Only the full 3072-dimension output comes normalized.
+    // gemini-embedding-001 returns reduced dimensions unnormalized; for gemini-embedding-2 this changes nothing.
     const norm = Math.hypot(...(values as number[]));
     if (!norm) throw new Error("Embedding model returned a zero vector");
     return (values as number[]).map((v) => v / norm);

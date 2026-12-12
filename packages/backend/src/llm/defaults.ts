@@ -3,8 +3,8 @@ export const LLM_PROVIDERS = ["bedrock", "gemini"] as const;
 export type LlmProvider = (typeof LLM_PROVIDERS)[number];
 
 export const GEMINI_DEFAULTS = {
-  modelId: "gemini-2.5-flash",
-  embedModelId: "gemini-embedding-001",
+  modelId: "gemini-3.5-flash-lite",
+  embedModelId: "gemini-embedding-2",
 } as const;
 
 /** `LLM_PROVIDER`, defaulting to Bedrock. Anything else than the two known values is an error. */

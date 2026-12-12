@@ -223,8 +223,8 @@ describe("LLM_PROVIDER=gemini", () => {
     for (const variables of Object.values(env)) {
       expect(variables).toMatchObject({
         LLM_PROVIDER: "gemini",
-        GEMINI_MODEL_ID: "gemini-2.5-flash",
-        GEMINI_EMBED_MODEL_ID: "gemini-embedding-001",
+        GEMINI_MODEL_ID: "gemini-3.5-flash-lite",
+        GEMINI_EMBED_MODEL_ID: "gemini-embedding-2",
       });
     }
     for (const name of ["Vision", "Retrieve", "Diagnose"]) expect(env[name]!.GEMINI_SECRET_NAME).toBe(secretName);
