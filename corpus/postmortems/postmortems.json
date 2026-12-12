@@ -1,0 +1,606 @@
+[
+  {
+    "id": "PM-01",
+    "title": "API Gateway 504 spike during Lambda VPC ENI cold-start surge",
+    "service": "API-GW",
+    "symptoms": [
+      "API Gateway HTTP 504 integrationLatencyMs=29000",
+      "Lambda InitDuration exceeding 12s during traffic burst",
+      "Elevated Duration p99 across VPC-attached handlers"
+    ],
+    "root_cause": "A sudden morning traffic spike scaled concurrent VPC-attached Lambda executions faster than Hyperplane ENI provisioning completed, pushing initialization past the 29-second API Gateway integration timeout.",
+    "runbook_cli": [
+      "aws lambda get-function-configuration --function-name CheckoutLambda --query VpcConfig",
+      "aws cloudwatch get-metric-statistics --namespace AWS/ApiGateway --metric-name IntegrationLatency --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics p99"
+    ],
+    "tags": ["api-gateway", "lambda", "vpc", "cold-start", "504"]
+  },
+  {
+    "id": "PM-02",
+    "title": "Public webhook endpoint returning 429 due to tight API Gateway burst quota",
+    "service": "API-GW",
+    "symptoms": [
+      "HTTP 429 Too Many Requests on POST /webhooks/partner",
+      "API Gateway Count metric elevated while Lambda Invocations remained flat"
+    ],
+    "root_cause": "Stage throttling burstLimit was left at 50 requests during a partner replay batch, causing API Gateway to reject valid webhook deliveries before reaching Lambda.",
+    "runbook_cli": [
+      "aws apigatewayv2 get-stage --api-id webhook-api --stage-name prod",
+      "aws apigatewayv2 update-stage --api-id webhook-api --stage-name prod --default-route-settings ThrottlingBurstLimit=500,ThrottlingRateLimit=250"
+    ],
+    "tags": ["api-gateway", "throttling", "429", "webhooks"]
+  },
+  {
+    "id": "PM-03",
+    "title": "Uploads endpoint failing with 413 after WAF body size inspection limit",
+    "service": "API-GW",
+    "symptoms": [
+      "HTTP 413 Content Too Large on POST /incidents",
+      "WAFv2 BlockedRequests spike on payloads above 16 KB"
+    ],
+    "root_cause": "An inline log payload exceeded the 16 KB WAF body inspection cap before reaching the presigned S3 upload flow, causing WAF to reject requests that should have used POST /uploads.",
+    "runbook_cli": [
+      "aws wafv2 get-web-acl --name incident-lens-waf --scope REGIONAL --id waf-edge-01",
+      "aws cloudwatch get-metric-statistics --namespace AWS/WAFV2 --metric-name BlockedRequests --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Sum"
+    ],
+    "tags": ["api-gateway", "waf", "413", "uploads"]
+  },
+  {
+    "id": "PM-04",
+    "title": "AuthLambda throttling cascade from un-jittered client token refresh storm",
+    "service": "AuthLambda",
+    "symptoms": [
+      "HTTP 429 and 503 responses on POST /auth/refresh",
+      "ProvisionedThroughputExceededException in AuthLambda logs",
+      "AuthLambda ConcurrentExecutions and Throttles spiking simultaneously"
+    ],
+    "root_cause": "Mobile client release v4.2 retried expired JWT refreshes in a tight loop without exponential backoff or jitter, amplifying traffic 18x against AuthLambda and saturating downstream SessionsTable write capacity.",
+    "runbook_cli": [
+      "aws logs filter-log-events --log-group-name /aws/lambda/AuthLambda --filter-pattern ProvisionedThroughputExceededException --start-time 2026-12-10T13:00:00Z",
+      "aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name Throttles --dimensions Name=FunctionName,Value=AuthLambda --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Sum"
+    ],
+    "tags": ["lambda", "auth", "throttling", "retry-storm", "429"]
+  },
+  {
+    "id": "PM-05",
+    "title": "Cognito JWKS key rotation triggered 401 cache-miss storm",
+    "service": "AuthService",
+    "symptoms": [
+      "Sudden spike in HTTP 401 Unauthorized across authenticated routes",
+      "Outbound HTTPS timeouts fetching .well-known/jwks.json"
+    ],
+    "root_cause": "An unknown kid header after scheduled Cognito key rotation caused every Lambda isolate to bypass local JWKS caching and concurrently hammer the OIDC discovery endpoint.",
+    "runbook_cli": [
+      "aws cognito-idp describe-user-pool --user-pool-id us-east-1_examplePool",
+      "aws logs filter-log-events --log-group-name /aws/lambda/AuthService --filter-pattern JWKS --start-time 2026-12-10T13:00:00Z"
+    ],
+    "tags": ["cognito", "jwt", "jwks", "auth", "401"]
+  },
+  {
+    "id": "PM-06",
+    "title": "CheckoutLambda TooManyRequestsException from low reserved concurrency",
+    "service": "CheckoutLambda",
+    "symptoms": [
+      "Lambda Throttles metric > 0",
+      "API Gateway 500 Internal Server Error with Rate exceeded"
+    ],
+    "root_cause": "ReservedConcurrentExecutions on CheckoutLambda was pinned to 5 during staging cost tuning and promoted to production, causing immediate throttling once slow downstream calls overlapped.",
+    "runbook_cli": [
+      "aws lambda get-function-concurrency --function-name CheckoutLambda",
+      "aws lambda put-function-concurrency --function-name CheckoutLambda --reserved-concurrent-executions 50"
+    ],
+    "tags": ["lambda", "concurrency", "throttling", "checkout"]
+  },
+  {
+    "id": "PM-07",
+    "title": "CheckoutLambda Runtime.OutOfMemory during large invoice PDF generation",
+    "service": "CheckoutLambda",
+    "symptoms": [
+      "REPORT RequestId Max Memory Used equals Memory Size",
+      "Runtime.ExitError: signal: killed (OOM)"
+    ],
+    "root_cause": "Rendering multi-hundred-line enterprise order invoices in memory held full uncompressed bitmaps in Node.js heap buffers, exceeding the 512 MB Lambda memory limit.",
+    "runbook_cli": [
+      "aws lambda get-function-configuration --function-name CheckoutLambda --query MemorySize",
+      "aws logs filter-log-events --log-group-name /aws/lambda/CheckoutLambda --filter-pattern OutOfMemory --start-time 2026-12-10T13:00:00Z"
+    ],
+    "tags": ["lambda", "oom", "memory", "pdf"]
+  },
+  {
+    "id": "PM-08",
+    "title": "Outbound payment gateway TLS handshake failure after expired CA layer",
+    "service": "CheckoutLambda",
+    "symptoms": [
+      "UNABLE_TO_VERIFY_LEAF_SIGNATURE in CheckoutLambda logs",
+      "100% failure rate on external payment capture calls"
+    ],
+    "root_cause": "A pinned custom CA bundle packaged inside a shared Lambda layer expired, causing Node TLS verification to reject valid partner gateway certificates.",
+    "runbook_cli": [
+      "aws lambda get-function-configuration --function-name CheckoutLambda --query Layers",
+      "aws logs filter-log-events --log-group-name /aws/lambda/CheckoutLambda --filter-pattern VERIFY_LEAF_SIGNATURE --start-time 2026-12-10T13:00:00Z"
+    ],
+    "tags": ["tls", "certificates", "lambda-layer", "external"]
+  },
+  {
+    "id": "PM-09",
+    "title": "OrdersQueue backlog stalled by poison message without DLQ redrive policy",
+    "service": "OrdersQueue",
+    "symptoms": [
+      "SQS ApproximateAgeOfOldestMessage rising linearly",
+      "Repeated SyntaxError: Unexpected token in JSON.parse across consumer workers"
+    ],
+    "root_cause": "OrdersQueue lacked a RedrivePolicy dead-letter queue, allowing malformed upstream events to re-enter visibility indefinitely and starve healthy order messages.",
+    "runbook_cli": [
+      "aws sqs get-queue-attributes --queue-url https://sqs.us-east-1.amazonaws.com/example/orders-queue --attribute-names All",
+      "aws cloudwatch get-metric-statistics --namespace AWS/SQS --metric-name ApproximateAgeOfOldestMessage --dimensions Name=QueueName,Value=orders-queue --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Maximum"
+    ],
+    "tags": ["sqs", "dlq", "poison-pill", "queue"]
+  },
+  {
+    "id": "PM-10",
+    "title": "SQS FIFO MessageGroupId hot-key serialized all order confirmations",
+    "service": "OrdersQueue",
+    "symptoms": [
+      "OrdersQueue ApproximateNumberOfMessagesVisible growing steadily",
+      "Consumer Lambda concurrency stuck at 1 despite high backlog"
+    ],
+    "root_cause": "All producers hardcoded MessageGroupId=global-orders on the FIFO queue, forcing SQS to deliver messages strictly sequentially through a single consumer concurrency slot.",
+    "runbook_cli": [
+      "aws sqs get-queue-attributes --queue-url https://sqs.us-east-1.amazonaws.com/example/orders-queue.fifo --attribute-names FifoQueue,ContentBasedDeduplication",
+      "aws lambda list-event-source-mappings --function-name OrderConsumerLambda"
+    ],
+    "tags": ["sqs", "fifo", "concurrency", "hot-key"]
+  },
+  {
+    "id": "PM-11",
+    "title": "Aurora PostgreSQL reader lag caused stale inventory checks after flash sale",
+    "service": "InventoryService",
+    "symptoms": [
+      "Orders failing validation seconds after item restock",
+      "AuroraReplicaLagMaximum exceeding 8500 ms"
+    ],
+    "root_cause": "Heavy analytics SELECT queries ran against the Aurora read replica during a flash sale, delaying WAL replay on the reader endpoint and serving stale stock quantities.",
+    "runbook_cli": [
+      "aws rds describe-db-clusters --db-cluster-identifier inventory-aurora-cluster",
+      "aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name AuroraReplicaLagMaximum --dimensions Name=DBClusterIdentifier,Value=inventory-aurora-cluster --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Maximum"
+    ],
+    "tags": ["aurora", "postgres", "replication-lag", "inventory"]
+  },
+  {
+    "id": "PM-12",
+    "title": "DynamoDB SessionsTable write throttling on single hot partition key",
+    "service": "SessionsTable",
+    "symptoms": [
+      "DynamoDB WriteThrottleEvents > 200/min",
+      "ProvisionedThroughputExceededException for PutItem on SessionsTable"
+    ],
+    "root_cause": "Anonymous pre-login sessions wrote under a single partition key pk=SESSION#guest, exceeding the 1,000 WCU single-partition physical limit even though table-level capacity had headroom. Mitigation: shard guest keys with a random suffix and switch bursty tables to PAY_PER_REQUEST.",
+    "runbook_cli": [
+      "aws dynamodb describe-table --table-name SessionsTable --query Table.BillingModeSummary",
+      "aws cloudwatch get-metric-statistics --namespace AWS/DynamoDB --metric-name WriteThrottleEvents --dimensions Name=TableName,Value=SessionsTable --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Sum"
+    ],
+    "tags": ["dynamodb", "throttling", "hot-partition", "sessions"]
+  },
+  {
+    "id": "PM-13",
+    "title": "ElastiCache eviction storm after promotional cache keys omitted TTL",
+    "service": "CatalogCache",
+    "symptoms": [
+      "ElastiCache Evictions metric climbing rapidly",
+      "CacheHitRate dropped from 96% to 38%"
+    ],
+    "root_cause": "A catalog batch loader wrote promotional SKU metadata without an EXPIRE TTL, filling ElastiCache memory to maxmemory and forcing LRU eviction of active session and pricing keys.",
+    "runbook_cli": [
+      "aws elasticache describe-cache-clusters --cache-cluster-id catalog-valkey-01 --show-cache-node-info",
+      "aws cloudwatch get-metric-statistics --namespace AWS/ElastiCache --metric-name Evictions --dimensions Name=CacheClusterId,Value=catalog-valkey-01 --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Sum"
+    ],
+    "tags": ["elasticache", "redis", "evictions", "ttl", "cache"]
+  },
+  {
+    "id": "PM-14",
+    "title": "EventBridge wildcard rule triggered self-amplifying Lambda fan-out",
+    "service": "WebhookDispatcher",
+    "symptoms": [
+      "EventBridge Invocations spiked 50x in 2 minutes",
+      "WebhookDispatcher re-emitting identical OrderUpdated events"
+    ],
+    "root_cause": "A rule matching source=app.orders without filtering detail-type caused WebhookDispatcher's audit event emission to re-trigger itself recursively.",
+    "runbook_cli": [
+      "aws events describe-rule --name orders-webhook-fanout",
+      "aws events disable-rule --name orders-webhook-fanout"
+    ],
+    "tags": ["eventbridge", "recursion", "fan-out", "webhooks"]
+  },
+  {
+    "id": "PM-15",
+    "title": "S3 PutObject trigger recursion loop saturated MediaProcessor",
+    "service": "MediaProcessor",
+    "symptoms": [
+      "Exponential growth of objects under uploads/processed/",
+      "Lambda RecursiveInvocationDetected warnings in CloudWatch"
+    ],
+    "root_cause": "MediaProcessor wrote thumbnails back into the same S3 bucket prefix watched by its s3:ObjectCreated:* notification without a suffix or prefix exclusion filter.",
+    "runbook_cli": [
+      "aws s3api get-bucket-notification-configuration --bucket incident-artifacts-bucket",
+      "aws lambda put-function-concurrency --function-name MediaProcessor --reserved-concurrent-executions 0"
+    ],
+    "tags": ["s3", "lambda", "recursion", "notifications"]
+  },
+  {
+    "id": "PM-16",
+    "title": "OpenSearch Serverless OCU saturation from unbatched document writes",
+    "service": "SearchIndexer",
+    "symptoms": [
+      "HTTP 429 TooManyRequests from OpenSearch collection endpoint",
+      "IndexingLatency p95 above 4500 ms"
+    ],
+    "root_cause": "SearchIndexer sent one HTTP PUT per document instead of _bulk batches, exhausting indexing OCUs during a catalog reindex job.",
+    "runbook_cli": [
+      "aws opensearchserverless list-collections",
+      "aws cloudwatch get-metric-statistics --namespace AWS/AOSS --metric-name IngestionDocumentErrors --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Sum"
+    ],
+    "tags": ["opensearch", "indexing", "429", "ocu"]
+  },
+  {
+    "id": "PM-17",
+    "title": "Step Functions States.DataLimitExceeded on large diagnostic log payload",
+    "service": "BillingWorker",
+    "symptoms": [
+      "ExecutionFailed with States.DataLimitExceeded",
+      "State output exceeded 262144 bytes between Retrieve and Diagnose states"
+    ],
+    "root_cause": "The ParseLogs stage returned raw 400 KB log lines directly in the Step Functions state output instead of storing artifacts in S3 and passing a compact S3 key reference.",
+    "runbook_cli": [
+      "aws stepfunctions list-executions --state-machine-arn arn:aws:states:us-east-1:example:stateMachine:IncidentPipeline --status-filter FAILED",
+      "aws stepfunctions describe-execution --execution-arn arn:aws:states:us-east-1:example:execution:IncidentPipeline:failed-run"
+    ],
+    "tags": ["step-functions", "payload-limit", "s3-claim-check"]
+  },
+  {
+    "id": "PM-18",
+    "title": "SNS subscription filter policy typo silently dropped critical alerts",
+    "service": "NotificationLambda",
+    "symptoms": [
+      "SNS NumberOfNotificationsFilteredOut increased while NumberOfMessagesPublished stayed normal",
+      "Zero alert messages delivered to ops-critical-queue"
+    ],
+    "root_cause": "A Terraform/CDK update changed the SNS FilterPolicy key from severity to Severity (case-sensitive), filtering out all lowercase severity=critical alerts.",
+    "runbook_cli": [
+      "aws sns list-subscriptions-by-topic --topic-arn arn:aws:sns:us-east-1:example:ops-alerts",
+      "aws sns get-subscription-attributes --subscription-arn arn:aws:sns:us-east-1:example:ops-alerts:sub-01"
+    ],
+    "tags": ["sns", "filter-policy", "alerts", "silent-drop"]
+  },
+  {
+    "id": "PM-19",
+    "title": "Ledger reconciliation exhausted PaymentsDB connections",
+    "service": "PaymentsDB",
+    "symptoms": [
+      "PostgreSQL FATAL: remaining connection slots are reserved for roles with the SUPERUSER attribute",
+      "CheckoutLambda ConnectionAcquireTimeout after 5000ms",
+      "API-GW POST /checkout status=504 integrationLatencyMs=29001"
+    ],
+    "root_cause": "A nightly ledger reconciliation ran as a single large UPDATE during live traffic. Row locks piled up, PaymentsDB ran out of connections and CheckoutLambda timed out behind API Gateway. Mitigation: pause the reconciliation schedule, then batch the UPDATE.",
+    "runbook_cli": [
+      "aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name DatabaseConnections --dimensions Name=DBInstanceIdentifier,Value=payments-db --start-time 2026-12-10T13:50:00Z --end-time 2026-12-10T14:20:00Z --period 60 --statistics Maximum",
+      "aws logs filter-log-events --log-group-name /aws/lambda/CheckoutLambda --filter-pattern ConnectionAcquireTimeout --start-time 2026-12-10T13:50:00Z",
+      "aws events disable-rule --name ledger-reconciliation-nightly"
+    ],
+    "tags": ["rds", "postgres", "lock-contention", "connections", "504"]
+  },
+  {
+    "id": "PM-20",
+    "title": "RDS PostgreSQL autovacuum lag triggered transaction ID wraparound warning",
+    "service": "PaymentsDB",
+    "symptoms": [
+      "WARNING: database must be vacuumed within 10000000 transactions",
+      "Write queries blocked behind aggressive vacuum freeze IO"
+    ],
+    "root_cause": "Default autovacuum_cost_limit could not keep pace with high-churn ledger_entries updates, pushing oldest unfrozen XID close to wraparound and saturating EBS IOPS during emergency freeze.",
+    "runbook_cli": [
+      "aws rds describe-db-instances --db-instance-identifier payments-db --query DBInstances[0].DBParameterGroups",
+      "aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name MaximumUsedTransactionIDs --dimensions Name=DBInstanceIdentifier,Value=payments-db --start-time 2026-12-10T12:00:00Z --end-time 2026-12-10T14:00:00Z --period 300 --statistics Maximum"
+    ],
+    "tags": ["rds", "postgres", "autovacuum", "xid-wraparound"]
+  },
+  {
+    "id": "PM-21",
+    "title": "RDS Proxy pinning exhausted client connections during AZ failover",
+    "service": "PaymentsDB",
+    "symptoms": [
+      "RDS Proxy DatabaseConnectionsCurrentlySessionPinned reached 100%",
+      "Lambda DB connection handshake timeouts immediately after Multi-AZ failover"
+    ],
+    "root_cause": "Application queries executed SET TIME ZONE on every checkout connection, pinning RDS Proxy sessions to backend connections and preventing multiplexing during failover.",
+    "runbook_cli": [
+      "aws rds describe-db-proxies --db-proxy-name payments-rds-proxy",
+      "aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name DatabaseConnectionsCurrentlySessionPinned --dimensions Name=ProxyName,Value=payments-rds-proxy --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Maximum"
+    ],
+    "tags": ["rds-proxy", "pinning", "connections", "failover"]
+  },
+  {
+    "id": "PM-22",
+    "title": "CloudFront 502 Bad Gateway after origin ALB security policy change",
+    "service": "EdgeCDN",
+    "symptoms": [
+      "CloudFront 502ErrorRate jumped to 100%",
+      "CloudFront logs reporting OriginCommError"
+    ],
+    "root_cause": "ALB HTTPS listener policy was changed to TLSv1.3-only while CloudFront distribution OriginSslProtocols remained restricted to TLSv1.2, breaking origin SSL negotiation.",
+    "runbook_cli": [
+      "aws cloudfront get-distribution-config --id E1234567EXAMPLE",
+      "aws elbv2 describe-listeners --load-balancer-arn arn:aws:elasticloadbalancing:us-east-1:example:loadbalancer/app/edge-alb/01"
+    ],
+    "tags": ["cloudfront", "alb", "tls", "502"]
+  },
+  {
+    "id": "PM-23",
+    "title": "CloudFront cached stale index.html causing chunk hash 404s after deploy",
+    "service": "EdgeCDN",
+    "symptoms": [
+      "404 Not Found on /assets/index-oldhash.js",
+      "Blank page for returning browser clients after frontend release"
+    ],
+    "root_cause": "Frontend deploy uploaded new hashed JS bundles and overwritten index.html in S3 without issuing a CloudFront invalidation for /index.html, so browsers fetched old bundle references.",
+    "runbook_cli": [
+      "aws cloudfront list-invalidations --distribution-id E1234567EXAMPLE",
+      "aws cloudfront create-invalidation --distribution-id E1234567EXAMPLE --paths /index.html"
+    ],
+    "tags": ["cloudfront", "s3", "cache-invalidation", "frontend"]
+  },
+  {
+    "id": "PM-24",
+    "title": "ALB 502 spike caused by Node.js keepAliveTimeout shorter than ALB idle timeout",
+    "service": "IngressALB",
+    "symptoms": [
+      "Intermittent HTTPCode_ELB_502_Count under moderate load",
+      "Zero corresponding 5xx entries in application container logs"
+    ],
+    "root_cause": "Node.js server default keepAliveTimeout (5s) closed idle TCP sockets right as the ALB (60s idle timeout) reused them for incoming requests, producing race-condition 502s.",
+    "runbook_cli": [
+      "aws elbv2 describe-load-balancer-attributes --load-balancer-arn arn:aws:elasticloadbalancing:us-east-1:example:loadbalancer/app/core-alb/01",
+      "aws cloudwatch get-metric-statistics --namespace AWS/ApplicationELB --metric-name HTTPCode_ELB_502_Count --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Sum"
+    ],
+    "tags": ["alb", "keep-alive", "502", "nodejs"]
+  },
+  {
+    "id": "PM-25",
+    "title": "ALB target health checks flapping because /healthz queried primary DB",
+    "service": "IngressALB",
+    "symptoms": [
+      "UnHealthyHostCount oscillating between 0 and N",
+      "ECS tasks cycling constantly with Deregistering targets"
+    ],
+    "root_cause": "The /healthz endpoint executed a synchronous SELECT 1 against PaymentsDB; brief DB lock latency caused health check timeouts and cascaded into ECS task replacements.",
+    "runbook_cli": [
+      "aws elbv2 describe-target-health --target-group-arn arn:aws:elasticloadbalancing:us-east-1:example:targetgroup/api-tg/01",
+      "aws ecs describe-services --cluster prod-cluster --services api-service"
+    ],
+    "tags": ["alb", "ecs", "health-check", "cascading-failure"]
+  },
+  {
+    "id": "PM-26",
+    "title": "Kinesis WriteProvisionedThroughputExceeded on skewed tenant shard key",
+    "service": "LedgerStream",
+    "symptoms": [
+      "Kinesis WriteProvisionedThroughputExceeded spikes",
+      "PutRecords partial failure count > 0"
+    ],
+    "root_cause": "Using static PartitionKey=enterprise-batch routed 85% of stream records to a single Kinesis shard (1 MB/s limit) while the remaining 7 shards sat nearly idle.",
+    "runbook_cli": [
+      "aws kinesis describe-stream-summary --stream-name ledger-events-stream",
+      "aws cloudwatch get-metric-statistics --namespace AWS/Kinesis --metric-name WriteProvisionedThroughputExceeded --dimensions Name=StreamName,Value=ledger-events-stream --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Sum"
+    ],
+    "tags": ["kinesis", "hot-shard", "throttling", "streaming"]
+  },
+  {
+    "id": "PM-27",
+    "title": "Kinesis consumer IteratorAge spiked due to unhandled poison batch",
+    "service": "LedgerStream",
+    "symptoms": [
+      "Lambda IteratorAge climbing toward 24h retention",
+      "Consumer batch retrying identical record sequence number"
+    ],
+    "root_cause": "Event source mapping lacked BisectBatchOnFunctionError and MaximumRetryAttempts, causing a single schema-invalid record to block shard progress indefinitely.",
+    "runbook_cli": [
+      "aws lambda list-event-source-mappings --function-name LedgerConsumerLambda",
+      "aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name IteratorAge --dimensions Name=FunctionName,Value=LedgerConsumerLambda --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Maximum"
+    ],
+    "tags": ["kinesis", "lambda", "iterator-age", "poison-pill"]
+  },
+  {
+    "id": "PM-28",
+    "title": "Athena reporting queries timing out from tiny S3 Parquet file explosion",
+    "service": "ReportingService",
+    "symptoms": [
+      "Athena QueryExecutionState FAILED after 30 minutes",
+      "S3 GetObject request rate > 15000/s during report generation"
+    ],
+    "root_cause": "Firehose buffer interval of 60s created over 400,000 sub-10 KB Parquet files per week, forcing Athena planning and S3 metadata listing to spend 90% of query time opening tiny objects.",
+    "runbook_cli": [
+      "aws athena list-query-executions --work-group reporting-wg --max-results 10",
+      "aws firehose describe-delivery-stream --delivery-stream-name events-to-lake"
+    ],
+    "tags": ["athena", "s3", "small-files", "firehose"]
+  },
+  {
+    "id": "PM-29",
+    "title": "ReportingService ENOSPC no space left on device in Lambda /tmp",
+    "service": "ReportingService",
+    "symptoms": [
+      "Error: ENOSPC: no space left on device, write /tmp/export.csv",
+      "Warm Lambda invocations failing at higher rate than cold starts"
+    ],
+    "root_cause": "ReportingService forgot to unlink temporary CSV archives in /tmp inside a finally block, leaking ephemeral storage across warm container reuses until the 512 MB limit filled.",
+    "runbook_cli": [
+      "aws lambda get-function-configuration --function-name ReportingService --query EphemeralStorage",
+      "aws logs filter-log-events --log-group-name /aws/lambda/ReportingService --filter-pattern ENOSPC --start-time 2026-12-10T13:00:00Z"
+    ],
+    "tags": ["lambda", "ephemeral-storage", "enospc", "leak"]
+  },
+  {
+    "id": "PM-30",
+    "title": "Secrets Manager rotation broke warm Lambda DB authentication",
+    "service": "SecretsSync",
+    "symptoms": [
+      "FATAL: password authentication failed for user app_writer",
+      "Cold-started Lambdas succeed while older warm containers fail"
+    ],
+    "root_cause": "Database connection pools initialized at module load cached the Secrets Manager password indefinitely without refreshing when Secrets Manager rotated the active credential.",
+    "runbook_cli": [
+      "aws secretsmanager describe-secret --secret-id prod/payments-db/credentials",
+      "aws lambda update-function-configuration --function-name CheckoutLambda --environment Variables={FORCE_REFRESH=1}"
+    ],
+    "tags": ["secrets-manager", "rotation", "lambda", "auth"]
+  },
+  {
+    "id": "PM-31",
+    "title": "Bedrock Converse ThrottlingException from unset maxTokens quota reservation",
+    "service": "BedrockGateway",
+    "symptoms": [
+      "ThrottlingException: Too many tokens, please wait before trying again",
+      "Concurrent diagnosis runs throttled well below expected TPM"
+    ],
+    "root_cause": "Invoke calls omitted inferenceConfig.maxTokens, causing Amazon Bedrock to reserve the model's maximum output token window per request and exhaust the TPM quota prematurely.",
+    "runbook_cli": [
+      "aws service-quotas get-service-quota --service-code bedrock --quota-code L-79E773B3 --region us-east-1",
+      "aws cloudwatch get-metric-statistics --namespace AWS/Bedrock --metric-name InvocationThrottles --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Sum --region us-east-1"
+    ],
+    "tags": ["bedrock", "throttling", "max-tokens", "tpm"]
+  },
+  {
+    "id": "PM-32",
+    "title": "Bedrock ValidationException using base model ID instead of inference profile",
+    "service": "BedrockGateway",
+    "symptoms": [
+      "ValidationException: Invocation of model ID with on-demand throughput isn't supported",
+      "Diagnose stage failing deterministically in us-east-2"
+    ],
+    "root_cause": "Environment configuration passed a base model ID in a Region where the model requires a cross-region inference profile ID (us.amazon.nova-pro-v1:0).",
+    "runbook_cli": [
+      "aws bedrock list-inference-profiles --region us-east-2",
+      "aws bedrock get-foundation-model --model-identifier amazon.nova-pro-v1:0 --region us-east-1"
+    ],
+    "tags": ["bedrock", "inference-profile", "validation-exception"]
+  },
+  {
+    "id": "PM-33",
+    "title": "Bedrock Knowledge Base retrieval returned empty after unstarted ingestion",
+    "service": "VectorRetriever",
+    "symptoms": [
+      "Retrieve API returning zero chunks for newly uploaded runbooks",
+      "Hybrid RAG falling back to lexical-only results"
+    ],
+    "root_cause": "New postmortem documents were uploaded to S3 without calling StartIngestionJob or exceeded the single-document parser size limit, leaving the vector index empty.",
+    "runbook_cli": [
+      "aws bedrock-agent list-ingestion-jobs --knowledge-base-id KBEXAMPLE1 --data-source-id DSEXAMPLE1 --region us-east-1",
+      "aws bedrock-agent start-ingestion-job --knowledge-base-id KBEXAMPLE1 --data-source-id DSEXAMPLE1 --region us-east-1"
+    ],
+    "tags": ["bedrock", "knowledge-base", "rag", "ingestion"]
+  },
+  {
+    "id": "PM-34",
+    "title": "AppConfig feature flag deployment rolled back mid-rollout on transient alarm",
+    "service": "FeatureFlags",
+    "symptoms": [
+      "AppConfig DeploymentState ROLLED_BACK",
+      "Feature flag unexpectedly reverted 10 minutes after deployment"
+    ],
+    "root_cause": "The monitor CloudWatch alarm attached to the AppConfig deployment strategy evaluated TreatMissingData as breaching during a low-traffic window and triggered automatic rollback.",
+    "runbook_cli": [
+      "aws appconfig list-deployments --application-id app-01 --environment-id prod-01",
+      "aws cloudwatch describe-alarms --alarm-names appconfig-canary-error-rate"
+    ],
+    "tags": ["appconfig", "rollback", "cloudwatch-alarm", "feature-flags"]
+  },
+  {
+    "id": "PM-35",
+    "title": "NAT Gateway port allocation errors dropped VPC Lambda egress requests",
+    "service": "EgressGateway",
+    "symptoms": [
+      "NAT Gateway ErrorPortAllocation > 0",
+      "ECONNRESET / ETIMEDOUT on external API calls from private subnets"
+    ],
+    "root_cause": "Worker Lambdas created a fresh HTTPS Agent without keep-alive per request to the same external endpoint, exhausting the 55,000-port-per-destination NAT Gateway limit.",
+    "runbook_cli": [
+      "aws ec2 describe-nat-gateways --filter Name=state,Values=available",
+      "aws cloudwatch get-metric-statistics --namespace AWS/NATGateway --metric-name ErrorPortAllocation --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Sum"
+    ],
+    "tags": ["vpc", "nat-gateway", "snat", "egress"]
+  },
+  {
+    "id": "PM-36",
+    "title": "Route 53 private hosted zone conflict routed internal traffic via public edge",
+    "service": "DNSResolver",
+    "symptoms": [
+      "Internal service calls blocked by WAF geo/IP rules",
+      "DNS resolving internal service domain to public CloudFront edge"
+    ],
+    "root_cause": "A newly created microservice VPC was not associated with the internal private hosted zone, causing Route 53 Resolver to resolve internal hostnames via the public hosted zone.",
+    "runbook_cli": [
+      "aws route53 list-hosted-zones-by-name --dns-name internal.example.invalid",
+      "aws route53 get-hosted-zone --id Z0123456EXAMPLE"
+    ],
+    "tags": ["route53", "dns", "vpc", "private-hosted-zone"]
+  },
+  {
+    "id": "PM-37",
+    "title": "CloudWatch Logs subscription filter dropped EMF metrics under verbose debug logging",
+    "service": "AuditPipeline",
+    "symptoms": [
+      "CloudWatch Logs DeliveryErrors increasing",
+      "Missing IncidentLens EMF dashboard points during peak incidents"
+    ],
+    "root_cause": "A debug flag left enabled in production multiplied log volume 20x, exceeding the Kinesis destination capacity behind the subscription filter and throttling log delivery.",
+    "runbook_cli": [
+      "aws logs describe-subscription-filters --log-group-name /aws/lambda/IncidentDiagnose",
+      "aws cloudwatch get-metric-statistics --namespace AWS/Logs --metric-name DeliveryErrors --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Sum"
+    ],
+    "tags": ["cloudwatch-logs", "emf", "subscription-filter", "observability"]
+  },
+  {
+    "id": "PM-38",
+    "title": "EventBridge Scheduler thundering herd spiked RDS CPU to 100% at top of hour",
+    "service": "SchedulerService",
+    "symptoms": [
+      "RDS CPUUtilization hitting 100% for 90 seconds every hour at :00",
+      "Intermittent CheckoutLambda latency spikes at exact hour boundaries"
+    ],
+    "root_cause": "Hundreds of tenant digest schedules used cron(0 * * * ? *) with FlexibleTimeWindow Mode=OFF, launching synchronized database-heavy jobs at the exact same second.",
+    "runbook_cli": [
+      "aws scheduler list-schedules --group-name tenant-digests",
+      "aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name CPUUtilization --dimensions Name=DBInstanceIdentifier,Value=payments-db --start-time 2026-12-10T13:00:00Z --end-time 2026-12-10T14:00:00Z --period 60 --statistics Maximum"
+    ],
+    "tags": ["eventbridge-scheduler", "thundering-herd", "rds", "cron"]
+  },
+  {
+    "id": "PM-39",
+    "title": "DynamoDB idempotency store ConditionalCheckFailedException burst after SDK retries",
+    "service": "IdempotencyStore",
+    "symptoms": [
+      "Elevated ConditionalCheckFailedException in payment handler logs",
+      "Duplicate request telemetry for single user checkout clicks"
+    ],
+    "root_cause": "Client timeout (1.5s) was shorter than payment Lambda duration (2.8s), causing API clients to retry identical idempotency keys while the first execution was still committing.",
+    "runbook_cli": [
+      "aws dynamodb describe-table --table-name PaymentIdempotency",
+      "aws logs filter-log-events --log-group-name /aws/lambda/CheckoutLambda --filter-pattern ConditionalCheckFailedException --start-time 2026-12-10T13:00:00Z"
+    ],
+    "tags": ["dynamodb", "idempotency", "retries", "timeouts"]
+  },
+  {
+    "id": "PM-40",
+    "title": "S3 SSE-KMS key policy mismatch caused AccessDeniedException in Verify stage",
+    "service": "DeploymentGuard",
+    "symptoms": [
+      "AccessDeniedException calling s3:GetObject on runs/ artifacts",
+      "kms:Decrypt denied for VerifyFunction execution role"
+    ],
+    "root_cause": "Artifacts bucket default encryption was switched to a customer-managed KMS key without granting kms:Decrypt and kms:GenerateDataKey to the Step Functions stage Lambda roles.",
+    "runbook_cli": [
+      "aws s3api get-bucket-encryption --bucket incident-artifacts-bucket",
+      "aws kms get-key-policy --key-id alias/incident-artifacts --policy-name default"
+    ],
+    "tags": ["kms", "s3", "iam", "access-denied"]
+  }
+]

@@ -12,7 +12,7 @@ npm run ingest -- --mock                                                    # of
 
 `ingest` reads postmortems (`.md` with `id`/`title` front matter, `.json`, `.jsonl`; ids `PM-<n>`) and
 writes `runbooks-index.json`, which goes in the root of the artifacts bucket. Without `--corpus-dir`
-it reads `corpus/` and falls back to `fixtures/corpus/` while that folder is empty.
+it reads the 40 postmortems in `corpus/`; `fixtures/corpus/` (12 samples) is what the mock evals use.
 
 ## Stages
 

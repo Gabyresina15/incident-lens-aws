@@ -20,6 +20,22 @@ export interface CorpusDocument {
 
 const ID = /PM-?(\d+)/i;
 
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+
+/** Text of a record in the `corpus/postmortems` shape (symptoms, root_cause, runbook_cli, tags). */
+function structuredText(r: Record<string, unknown>): string | undefined {
+  if (typeof r.root_cause !== "string" || !r.root_cause.trim()) return undefined;
+  const parts = [
+    typeof r.service === "string" ? `Service: ${r.service}.` : "",
+    strings(r.symptoms).length ? `Symptoms: ${strings(r.symptoms).join("; ")}.` : "",
+    `Root cause: ${r.root_cause}`,
+    strings(r.runbook_cli).length ? `Runbook: ${strings(r.runbook_cli).join(" ; ")}` : "",
+    strings(r.tags).length ? `Tags: ${strings(r.tags).join(", ")}.` : "",
+  ];
+  return parts.filter(Boolean).join(" ");
+}
+
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
 function fromMarkdown(file: string, content: string): CorpusDocument | undefined {
@@ -38,7 +54,7 @@ function fromMarkdown(file: string, content: string): CorpusDocument | undefined
   const title = meta.title ?? heading?.[1]?.trim();
   if (!number || !title) return undefined;
   const text = collapse(body.replace(/^#+\s+/gm, ""));
-  return text ? { id: `PM-${Number(number)}`, title, text } : undefined;
+  return text ? { id: `PM-${number}`, title, text } : undefined;
 }
 
 function fromJson(value: unknown): CorpusDocument[] {
@@ -47,9 +63,10 @@ function fromJson(value: unknown): CorpusDocument[] {
     if (typeof record !== "object" || record === null) return [];
     const r = record as Record<string, unknown>;
     const number = typeof r.id === "string" ? ID.exec(r.id)?.[1] : undefined;
-    const text = [r.text, r.body, r.content, r.excerpt].find((v) => typeof v === "string" && v.trim());
+    const text =
+      [r.text, r.body, r.content, r.excerpt].find((v) => typeof v === "string" && v.trim()) ?? structuredText(r);
     if (!number || typeof r.title !== "string" || typeof text !== "string") return [];
-    return [{ id: `PM-${Number(number)}`, title: r.title, text: collapse(text) }];
+    return [{ id: `PM-${number}`, title: r.title, text: collapse(text) }];
   });
 }
 

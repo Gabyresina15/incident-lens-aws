@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { EMBED_DIMENSIONS, normalizedRrf, RUNBOOKS_INDEX_KEY } from "@incidentlens/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { HeuristicMockBedrockPort, MOCK_EMBED_MODEL_ID } from "../src/bedrock/mock";
 import { bm25Scores, buildBm25, tokenize } from "../src/rag/bm25";
 import { hybridSearch, toSearchable, TOP_K } from "../src/rag/hybrid";
 import { clearIndexCache, loadIndex } from "../src/rag/index-loader";
@@ -113,6 +115,19 @@ describe("ingestion", () => {
       env: { ...process.env, AWS_ACCESS_KEY_ID: "", AWS_SECRET_ACCESS_KEY: "" },
       stdio: "pipe",
     });
-    expect(RunbooksIndexSchema.parse(JSON.parse(readFileSync(out, "utf8"))).documents).toHaveLength(12);
+    expect(RunbooksIndexSchema.parse(JSON.parse(readFileSync(out, "utf8"))).documents).toHaveLength(40);
   }, 30_000);
+});
+
+describe("repository corpus", () => {
+  it("ingests corpus/postmortems as-is, keeping the ids the demos cite", async () => {
+    const corpus = readCorpus(fileURLToPath(new URL("../../../corpus", import.meta.url)));
+    expect(corpus).toHaveLength(40);
+    expect(corpus[0]!.id).toBe("PM-01");
+    const pm19 = corpus.find((d) => d.id === "PM-19")!;
+    expect(pm19.text).toContain("Root cause:");
+    expect(pm19.text).toContain("aws ");
+    const index = await buildIndex(corpus, new HeuristicMockBedrockPort(), MOCK_EMBED_MODEL_ID);
+    expect(index.documents).toHaveLength(40);
+  });
 });

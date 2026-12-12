@@ -1,0 +1,303 @@
+{
+  "schemaVersion": "2.0",
+  "incidentId": "inc_demo-checkout-db-outage",
+  "status": "DIAGNOSED",
+  "createdAt": "2026-12-10T14:05:12.000Z",
+  "title": "Checkout 504 outage from PaymentsDB lock contention",
+  "summary": "A 38.2 s unbatched ledger reconciliation UPDATE on PaymentsDB held row locks, exhausting all PostgreSQL connection slots. CheckoutLambda hit ConnectionAcquireTimeout and 29 s task timeouts, causing API-GW to return HTTP 504.",
+  "confidence": 0.93,
+  "causalGraph": {
+    "rootCauseNodeId": "payments-db",
+    "nodes": [
+      {
+        "id": "payments-db",
+        "label": "PaymentsDB connection exhaustion",
+        "service": "PaymentsDB",
+        "kind": "DATABASE",
+        "role": "ROOT_CAUSE",
+        "confidence": 0.94,
+        "summary": "38.2 s reconciliation UPDATE held ShareLocks and exhausted connection slots.",
+        "citationIds": [
+          "c-lock",
+          "c-update",
+          "c-slots",
+          "c-pm19"
+        ]
+      },
+      {
+        "id": "checkout-lambda",
+        "label": "CheckoutLambda acquire & task timeouts",
+        "service": "CheckoutLambda",
+        "kind": "LAMBDA",
+        "role": "PROPAGATION",
+        "confidence": 0.95,
+        "summary": "Pool acquire timed out after 5000 ms, stalling invocations to the 29 s Lambda limit.",
+        "citationIds": [
+          "c-acquire",
+          "c-timeout"
+        ]
+      },
+      {
+        "id": "api-gw",
+        "label": "API-GW POST /checkout 504s",
+        "service": "API-GW",
+        "kind": "API_GATEWAY",
+        "role": "SYMPTOM",
+        "confidence": 0.98,
+        "summary": "Gateway returned HTTP 504 after integrationLatencyMs reached 29001 ms.",
+        "citationIds": [
+          "c-504"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "e-db-lambda",
+        "source": "payments-db",
+        "target": "checkout-lambda",
+        "label": "pool slots exhausted",
+        "confidence": 0.94,
+        "citationIds": [
+          "c-slots",
+          "c-acquire"
+        ]
+      },
+      {
+        "id": "e-lambda-apigw",
+        "source": "checkout-lambda",
+        "target": "api-gw",
+        "label": "29s integration timeout",
+        "confidence": 0.97,
+        "citationIds": [
+          "c-timeout",
+          "c-504"
+        ]
+      }
+    ]
+  },
+  "parsedLogs": [
+    {
+      "lineNumber": 11,
+      "raw": "2026-12-10T14:00:09.020Z INFO PaymentsDB [req-chk-0011] pg_stat_activity active_connections=49",
+      "timestamp": "2026-12-10T14:00:09.020Z",
+      "level": "INFO",
+      "service": "PaymentsDB",
+      "message": "pg_stat_activity active_connections=49"
+    },
+    {
+      "lineNumber": 12,
+      "raw": "2026-12-10T14:02:03.118Z INFO PaymentsDB [req-chk-0012] process 4121 still waiting for ShareLock on transaction 88213 after 1000.092 ms",
+      "timestamp": "2026-12-10T14:02:03.118Z",
+      "level": "INFO",
+      "service": "PaymentsDB",
+      "message": "process 4121 still waiting for ShareLock on transaction 88213 after 1000.092 ms"
+    },
+    {
+      "lineNumber": 47,
+      "raw": "2026-12-10T14:00:38.540Z INFO PaymentsDB [req-chk-0047] pg_stat_activity active_connections=85",
+      "timestamp": "2026-12-10T14:00:38.540Z",
+      "level": "INFO",
+      "service": "PaymentsDB",
+      "message": "pg_stat_activity active_connections=85"
+    },
+    {
+      "lineNumber": 48,
+      "raw": "2026-12-10T14:02:41.530Z INFO PaymentsDB [req-batch-0048] duration: 38214.771 ms  statement: UPDATE ledger_entries SET reconciled = true WHERE batch_date = '2026-12-09'",
+      "timestamp": "2026-12-10T14:02:41.530Z",
+      "level": "INFO",
+      "service": "PaymentsDB",
+      "message": "duration: 38214.771 ms  statement: UPDATE ledger_entries SET reconciled = true WHERE batch_date = '2026-12-09'"
+    },
+    {
+      "lineNumber": 124,
+      "raw": "2026-12-10T14:01:41.680Z ERROR CheckoutLambda [req-chk-0124] Waiting on PostgreSQL connection pool slot (queue_depth=34)",
+      "timestamp": "2026-12-10T14:01:41.680Z",
+      "level": "ERROR",
+      "service": "CheckoutLambda",
+      "message": "Waiting on PostgreSQL connection pool slot (queue_depth=34)"
+    },
+    {
+      "lineNumber": 125,
+      "raw": "2026-12-10T14:03:05.902Z FATAL PaymentsDB [req-chk-0125] remaining connection slots are reserved for roles with the SUPERUSER attribute",
+      "timestamp": "2026-12-10T14:03:05.902Z",
+      "level": "FATAL",
+      "service": "PaymentsDB",
+      "message": "remaining connection slots are reserved for roles with the SUPERUSER attribute"
+    },
+    {
+      "lineNumber": 163,
+      "raw": "2026-12-10T14:02:13.660Z WARN CheckoutLambda [req-chk-0163] Waiting on PostgreSQL connection pool slot (queue_depth=34)",
+      "timestamp": "2026-12-10T14:02:13.660Z",
+      "level": "WARN",
+      "service": "CheckoutLambda",
+      "message": "Waiting on PostgreSQL connection pool slot (queue_depth=34)"
+    },
+    {
+      "lineNumber": 164,
+      "raw": "2026-12-10T14:03:09.244Z ERROR CheckoutLambda [req-chk-0164] ConnectionAcquireTimeout: could not acquire a connection to payments-db after 5000ms (pool size=10, waiting=37)",
+      "timestamp": "2026-12-10T14:03:09.244Z",
+      "level": "ERROR",
+      "service": "CheckoutLambda",
+      "message": "ConnectionAcquireTimeout: could not acquire a connection to payments-db after 5000ms (pool size=10, waiting=37)"
+    },
+    {
+      "lineNumber": 217,
+      "raw": "2026-12-10T14:02:57.940Z WARN CheckoutLambda [req-chk-0217] Waiting on PostgreSQL connection pool slot (queue_depth=34)",
+      "timestamp": "2026-12-10T14:02:57.940Z",
+      "level": "WARN",
+      "service": "CheckoutLambda",
+      "message": "Waiting on PostgreSQL connection pool slot (queue_depth=34)"
+    },
+    {
+      "lineNumber": 218,
+      "raw": "2026-12-10T14:03:27.901Z ERROR CheckoutLambda [req-chk-0218] Task timed out after 29.00 seconds",
+      "timestamp": "2026-12-10T14:03:27.901Z",
+      "level": "ERROR",
+      "service": "CheckoutLambda",
+      "message": "Task timed out after 29.00 seconds"
+    },
+    {
+      "lineNumber": 240,
+      "raw": "2026-12-10T14:03:16.800Z ERROR API-GW [req-chk-0240] POST /checkout status=504 upstream_timeout=29000ms",
+      "timestamp": "2026-12-10T14:03:16.800Z",
+      "level": "ERROR",
+      "service": "API-GW",
+      "message": "POST /checkout status=504 upstream_timeout=29000ms"
+    },
+    {
+      "lineNumber": 241,
+      "raw": "2026-12-10T14:03:28.012Z ERROR API-GW [req-chk-0241] POST /checkout status=504 integrationLatencyMs=29001 responseLatencyMs=29012",
+      "timestamp": "2026-12-10T14:03:28.012Z",
+      "level": "ERROR",
+      "service": "API-GW",
+      "message": "POST /checkout status=504 integrationLatencyMs=29001 responseLatencyMs=29012"
+    }
+  ],
+  "retrievedPostmortems": [
+    {
+      "id": "PM-19",
+      "title": "Ledger reconciliation exhausted PaymentsDB connections",
+      "excerpt": "A nightly ledger reconciliation ran as a single large UPDATE during live traffic. Row locks piled up, PaymentsDB ran out of connections and CheckoutLambda timed out behind API Gateway. Mitigation: pause the reconciliation schedule, then batch the UPDATE.",
+      "rrfScore": 0.9919,
+      "denseRank": 1,
+      "lexicalRank": 2
+    }
+  ],
+  "citations": [
+    {
+      "id": "c-lock",
+      "sourceType": "LOG",
+      "lineNumber": 12,
+      "quote": "still waiting for ShareLock on transaction 88213"
+    },
+    {
+      "id": "c-update",
+      "sourceType": "LOG",
+      "lineNumber": 48,
+      "quote": "duration: 38214.771 ms  statement: UPDATE ledger_entries"
+    },
+    {
+      "id": "c-slots",
+      "sourceType": "LOG",
+      "lineNumber": 125,
+      "quote": "remaining connection slots are reserved"
+    },
+    {
+      "id": "c-acquire",
+      "sourceType": "LOG",
+      "lineNumber": 164,
+      "quote": "could not acquire a connection to payments-db after 5000ms"
+    },
+    {
+      "id": "c-timeout",
+      "sourceType": "LOG",
+      "lineNumber": 218,
+      "quote": "Task timed out after 29.00 seconds"
+    },
+    {
+      "id": "c-504",
+      "sourceType": "LOG",
+      "lineNumber": 241,
+      "quote": "status=504 integrationLatencyMs=29001"
+    },
+    {
+      "id": "c-pm19",
+      "sourceType": "POSTMORTEM",
+      "postmortemId": "PM-19",
+      "quote": "PaymentsDB ran out of connections"
+    }
+  ],
+  "runbook": {
+    "title": "Mitigate PaymentsDB connection exhaustion",
+    "steps": [
+      {
+        "order": 1,
+        "title": "Verify RDS DatabaseConnections saturation",
+        "command": "aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name DatabaseConnections --dimensions Name=DBInstanceIdentifier,Value=payments-db --start-time 2026-12-10T13:50:00Z --end-time 2026-12-10T14:20:00Z --period 60 --statistics Maximum",
+        "readOnly": true,
+        "verified": true,
+        "citationIds": [
+          "c-slots"
+        ]
+      },
+      {
+        "order": 2,
+        "title": "Inspect CheckoutLambda ConnectionAcquireTimeout events",
+        "command": "aws logs filter-log-events --log-group-name /aws/lambda/CheckoutLambda --filter-pattern ConnectionAcquireTimeout --start-time 1796910600000",
+        "readOnly": true,
+        "verified": true,
+        "citationIds": [
+          "c-acquire"
+        ]
+      },
+      {
+        "order": 3,
+        "title": "Disable nightly reconciliation rule while batching SQL",
+        "command": "aws events disable-rule --name ledger-reconciliation-nightly",
+        "readOnly": false,
+        "verified": true,
+        "citationIds": [
+          "c-update",
+          "c-pm19"
+        ]
+      }
+    ]
+  },
+  "rejectedClaims": [
+    {
+      "id": "r-nat-port",
+      "claim": "VPC NAT Gateway SNAT port exhaustion caused CheckoutLambda timeouts.",
+      "reason": "NO_SUPPORTING_EVIDENCE",
+      "detail": "Logs show PostgreSQL ShareLock waits and connection slot exhaustion; no NAT or ETIMEDOUT errors appear."
+    },
+    {
+      "id": "r-unsafe-reboot",
+      "claim": "Force immediate DB reboot via chained shell command.",
+      "reason": "UNSAFE_COMMAND",
+      "detail": "Stripped unverified mutating command containing disallowed shell chaining."
+    }
+  ],
+  "timings": [
+    {
+      "stage": "VISION",
+      "durationMs": 1720
+    },
+    {
+      "stage": "RAG",
+      "durationMs": 390
+    },
+    {
+      "stage": "CONVERSE",
+      "durationMs": 3640
+    },
+    {
+      "stage": "VERIFY",
+      "durationMs": 42
+    }
+  ],
+  "usage": {
+    "inputTokens": 6480,
+    "outputTokens": 1210
+  },
+  "modelId": "us.amazon.nova-pro-v1:0"
+}
