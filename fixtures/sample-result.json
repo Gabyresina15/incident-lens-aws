@@ -1,0 +1,174 @@
+{
+  "schemaVersion": "2.0",
+  "incidentId": "inc_sample-checkout-latency",
+  "status": "DIAGNOSED",
+  "createdAt": "2026-12-10T14:05:00.000Z",
+  "title": "Checkout latency spike and 504s",
+  "summary": "A long-running reconciliation UPDATE on PaymentsDB held row locks, connections ran out, CheckoutLambda could not acquire one and timed out, and API Gateway returned 504.",
+  "confidence": 0.91,
+  "causalGraph": {
+    "rootCauseNodeId": "payments-db",
+    "nodes": [
+      {
+        "id": "payments-db",
+        "label": "PaymentsDB connection exhaustion",
+        "service": "PaymentsDB",
+        "kind": "DATABASE",
+        "role": "ROOT_CAUSE",
+        "confidence": 0.91,
+        "summary": "Lock contention from a 38 s UPDATE exhausted the available connection slots.",
+        "citationIds": ["c-lock-wait", "c-slow-update", "c-slots", "c-pm19"]
+      },
+      {
+        "id": "checkout-lambda",
+        "label": "CheckoutLambda timeouts",
+        "service": "CheckoutLambda",
+        "kind": "LAMBDA",
+        "role": "PROPAGATION",
+        "confidence": 0.94,
+        "citationIds": ["c-acquire-timeout", "c-task-timeout"]
+      },
+      {
+        "id": "api-gw",
+        "label": "API-GW 504 and latency spike",
+        "service": "API-GW",
+        "kind": "API_GATEWAY",
+        "role": "SYMPTOM",
+        "confidence": 0.97,
+        "citationIds": ["c-504"]
+      }
+    ],
+    "edges": [
+      {
+        "id": "e-db-lambda",
+        "source": "payments-db",
+        "target": "checkout-lambda",
+        "label": "no free connections",
+        "confidence": 0.92,
+        "citationIds": ["c-acquire-timeout"]
+      },
+      {
+        "id": "e-lambda-apigw",
+        "source": "checkout-lambda",
+        "target": "api-gw",
+        "label": "integration timeout",
+        "confidence": 0.95,
+        "citationIds": ["c-task-timeout", "c-504"]
+      }
+    ]
+  },
+  "parsedLogs": [
+    {
+      "lineNumber": 12,
+      "raw": "2026-12-10T14:02:03.118Z payments-db postgres[4121] LOG:  process 4121 still waiting for ShareLock on transaction 88213 after 1000.092 ms",
+      "timestamp": "2026-12-10T14:02:03.118Z",
+      "level": "INFO",
+      "service": "PaymentsDB",
+      "message": "process 4121 still waiting for ShareLock on transaction 88213 after 1000.092 ms"
+    },
+    {
+      "lineNumber": 27,
+      "raw": "2026-12-10T14:02:41.530Z payments-db postgres[3977] LOG:  duration: 38214.771 ms  statement: UPDATE ledger_entries SET reconciled = true WHERE batch_date = '2026-12-09'",
+      "timestamp": "2026-12-10T14:02:41.530Z",
+      "level": "INFO",
+      "service": "PaymentsDB",
+      "message": "duration: 38214.771 ms  statement: UPDATE ledger_entries SET reconciled = true WHERE batch_date = '2026-12-09'"
+    },
+    {
+      "lineNumber": 41,
+      "raw": "2026-12-10T14:03:05.902Z payments-db postgres[4410] FATAL:  remaining connection slots are reserved for roles with the SUPERUSER attribute",
+      "timestamp": "2026-12-10T14:03:05.902Z",
+      "level": "FATAL",
+      "service": "PaymentsDB",
+      "message": "remaining connection slots are reserved for roles with the SUPERUSER attribute"
+    },
+    {
+      "lineNumber": 58,
+      "raw": "2026-12-10T14:03:09.244Z ERROR CheckoutLambda ConnectionAcquireTimeout: could not acquire a connection to payments-db after 5000ms (pool size=10, waiting=37)",
+      "timestamp": "2026-12-10T14:03:09.244Z",
+      "level": "ERROR",
+      "service": "CheckoutLambda",
+      "message": "ConnectionAcquireTimeout: could not acquire a connection to payments-db after 5000ms (pool size=10, waiting=37)"
+    },
+    {
+      "lineNumber": 63,
+      "raw": "2026-12-10T14:03:27.901Z ERROR CheckoutLambda Task timed out after 29.00 seconds",
+      "timestamp": "2026-12-10T14:03:27.901Z",
+      "level": "ERROR",
+      "service": "CheckoutLambda",
+      "message": "Task timed out after 29.00 seconds"
+    },
+    {
+      "lineNumber": 71,
+      "raw": "2026-12-10T14:03:28.012Z ERROR API-GW POST /checkout status=504 integrationLatencyMs=29001 responseLatencyMs=29012",
+      "timestamp": "2026-12-10T14:03:28.012Z",
+      "level": "ERROR",
+      "service": "API-GW",
+      "message": "POST /checkout status=504 integrationLatencyMs=29001 responseLatencyMs=29012"
+    }
+  ],
+  "retrievedPostmortems": [
+    {
+      "id": "PM-19",
+      "title": "Ledger reconciliation exhausted PaymentsDB connections",
+      "excerpt": "A nightly ledger reconciliation ran as a single large UPDATE during live traffic. Row locks piled up, PaymentsDB ran out of connections and CheckoutLambda timed out behind API Gateway. Mitigation: pause the reconciliation schedule, then batch the UPDATE.",
+      "rrfScore": 0.89,
+      "denseRank": 1,
+      "lexicalRank": 18
+    }
+  ],
+  "citations": [
+    { "id": "c-lock-wait", "sourceType": "LOG", "lineNumber": 12, "quote": "still waiting for ShareLock on transaction 88213" },
+    { "id": "c-slow-update", "sourceType": "LOG", "lineNumber": 27, "quote": "duration: 38214.771 ms  statement: UPDATE ledger_entries" },
+    { "id": "c-slots", "sourceType": "LOG", "lineNumber": 41, "quote": "remaining connection slots are reserved" },
+    { "id": "c-acquire-timeout", "sourceType": "LOG", "lineNumber": 58, "quote": "could not acquire a connection to payments-db after 5000ms" },
+    { "id": "c-task-timeout", "sourceType": "LOG", "lineNumber": 63, "quote": "Task timed out after 29.00 seconds" },
+    { "id": "c-504", "sourceType": "LOG", "lineNumber": 71, "quote": "status=504 integrationLatencyMs=29001" },
+    { "id": "c-pm19", "sourceType": "POSTMORTEM", "postmortemId": "PM-19", "quote": "PaymentsDB ran out of connections" }
+  ],
+  "runbook": {
+    "title": "Contain PaymentsDB connection exhaustion",
+    "steps": [
+      {
+        "order": 1,
+        "title": "Confirm connection saturation on PaymentsDB",
+        "command": "aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name DatabaseConnections --dimensions Name=DBInstanceIdentifier,Value=payments-db --start-time 2026-12-10T13:50:00Z --end-time 2026-12-10T14:20:00Z --period 60 --statistics Maximum",
+        "readOnly": true,
+        "verified": true,
+        "citationIds": ["c-slots"]
+      },
+      {
+        "order": 2,
+        "title": "Find connection acquire timeouts in CheckoutLambda",
+        "command": "aws logs filter-log-events --log-group-name /aws/lambda/CheckoutLambda --filter-pattern ConnectionAcquireTimeout --start-time 1796910600000",
+        "readOnly": true,
+        "verified": true,
+        "citationIds": ["c-acquire-timeout"]
+      },
+      {
+        "order": 3,
+        "title": "Pause the reconciliation schedule (reversible with enable-rule)",
+        "command": "aws events disable-rule --name ledger-reconciliation-nightly",
+        "readOnly": false,
+        "verified": true,
+        "citationIds": ["c-slow-update", "c-pm19"]
+      }
+    ]
+  },
+  "rejectedClaims": [
+    {
+      "id": "r-throttling",
+      "claim": "CheckoutLambda was throttled because it hit its reserved concurrency limit.",
+      "reason": "NO_SUPPORTING_EVIDENCE",
+      "detail": "No log line or retrieved postmortem mentions throttling, 429 responses or a concurrency limit."
+    }
+  ],
+  "timings": [
+    { "stage": "VISION", "durationMs": 1840 },
+    { "stage": "RAG", "durationMs": 420 },
+    { "stage": "CONVERSE", "durationMs": 3910 },
+    { "stage": "VERIFY", "durationMs": 35 }
+  ],
+  "usage": { "inputTokens": 6214, "outputTokens": 1187 },
+  "modelId": "us.amazon.nova-pro-v1:0"
+}

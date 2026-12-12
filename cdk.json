@@ -1,0 +1,4 @@
+{
+  "app": "npx tsx --env-file-if-exists=.env infra/bin/app.ts",
+  "notices": false
+}
