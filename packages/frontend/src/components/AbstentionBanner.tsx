@@ -1,12 +1,12 @@
 import type { IncidentResult } from "@incidentlens/contracts";
-import { AlertTriangle, ShieldAlert } from "lucide-react";
+import { AlertTriangle, FilePlus2 } from "lucide-react";
 
 interface AbstentionBannerProps {
   result: IncidentResult;
-  onOpenAuditDrawer: () => void;
+  onAddEvidenceAndReanalyze: () => void;
 }
 
-export function AbstentionBanner({ result, onOpenAuditDrawer }: AbstentionBannerProps) {
+export function AbstentionBanner({ result, onAddEvidenceAndReanalyze }: AbstentionBannerProps) {
   if (result.status !== "INSUFFICIENT_EVIDENCE") return null;
 
   return (
@@ -36,11 +36,11 @@ export function AbstentionBanner({ result, onOpenAuditDrawer }: AbstentionBanner
         </div>
         <button
           type="button"
-          onClick={onOpenAuditDrawer}
-          className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-500/25 transition cursor-pointer"
+          onClick={onAddEvidenceAndReanalyze}
+          className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-amber-400/55 bg-amber-400/20 px-3.5 py-2 text-xs font-bold text-amber-100 hover:bg-amber-400/30 transition cursor-pointer"
         >
-          <ShieldAlert className="h-4 w-4" />
-          Inspeccionar Audit Guard ({result.rejectedClaims.length})
+          <FilePlus2 className="h-4 w-4 text-amber-200" />
+          Agregar evidencia y re-analizar
         </button>
       </div>
     </section>

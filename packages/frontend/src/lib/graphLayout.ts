@@ -8,7 +8,7 @@ export interface PositionedNode {
 
 /**
  * Computes a deterministic left-to-right topological DAG layout for CausalGraph.
- * Generous horizontal/vertical spacing prevents edge labels from colliding with node cards.
+ * Node width is 238px -> 382px column spacing leaves 144px clear gap for centered edge pills.
  */
 export function layoutCausalGraph(graph: CausalGraph): Map<string, PositionedNode> {
   const depth = new Map<string, number>();
@@ -38,8 +38,7 @@ export function layoutCausalGraph(graph: CausalGraph): Map<string, PositionedNod
     columns.set(col, list);
   }
 
-  // Node width is 228px -> 368px column spacing leaves 140px clear gap for centered edge pills.
-  const colSpacing = 368;
+  const colSpacing = 382;
   const rowSpacing = 180;
   const result = new Map<string, PositionedNode>();
 

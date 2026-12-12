@@ -10,9 +10,17 @@ const QUICK_SAMPLE_LOGS = `2026-12-10T14:02:03.118Z INFO PaymentsDB [req-01] pro
 2026-12-10T14:03:27.901Z ERROR CheckoutLambda [req-05] Task timed out after 29.00 seconds
 2026-12-10T14:03:28.012Z ERROR API-GW [req-06] POST /checkout status=504 integrationLatencyMs=29001 responseLatencyMs=29012`;
 
+export interface ModalPrefill {
+  nonce: number;
+  title: string;
+  service: string;
+  inlineLogs: string;
+}
+
 interface InputBarModalProps {
   apiBaseUrl: string;
   modalOpen: boolean;
+  prefill: ModalPrefill | null;
   onCloseModal: () => void;
   onSubmitLive: (payload: {
     title: string;
@@ -32,6 +40,7 @@ interface InputBarModalProps {
 export function InputBarModal({
   apiBaseUrl,
   modalOpen,
+  prefill,
   onCloseModal,
   onSubmitLive,
   onSimulateDemoUpload,
@@ -46,18 +55,34 @@ export function InputBarModal({
   const [formError, setFormError] = useState<string | null>(null);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const logsTextareaRef = useRef<HTMLTextAreaElement>(null);
   const hasLiveApi = Boolean(apiBaseUrl);
   const maxMb = Math.round(MAX_UPLOAD_BYTES / 1024 / 1024);
 
   useEffect(() => {
+    if (!prefill) return;
+    setTitle(prefill.title);
+    setService(prefill.service);
+    setInlineLogs(prefill.inlineLogs);
+    setLogFile(undefined);
+    setScreenshotFile(undefined);
+    setScreenshotPreview(undefined);
+    setFormError(null);
+  }, [prefill]);
+
+  useEffect(() => {
     if (!modalOpen) return;
-    titleInputRef.current?.focus();
+    if (prefill && prefill.inlineLogs) {
+      logsTextareaRef.current?.focus();
+    } else {
+      titleInputRef.current?.focus();
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCloseModal();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [modalOpen, onCloseModal]);
+  }, [modalOpen, onCloseModal, prefill]);
 
   if (!modalOpen) return null;
 
@@ -109,7 +134,6 @@ export function InputBarModal({
       return;
     }
 
-    // Local Demo simulation when VITE_API_BASE_URL is unset
     const lower = `${title} ${service} ${inlineLogs}`.toLowerCase();
     const matched =
       lower.includes("auth") || lower.includes("429") || lower.includes("dynamo")
@@ -147,8 +171,8 @@ export function InputBarModal({
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
               {hasLiveApi
-                ? `Sube logs y/o captura de alarma vía presigned S3 POST hacia ${apiBaseUrl}`
-                : "VITE_API_BASE_URL no está configurada; el envío usará simulación local sin llamadas de red."}
+                ? "Carga directa segura vía S3 Presigned URL → AWS Step Functions (us-east-2)"
+                : "Modo Demo local activo sin llamadas de red (configura VITE_API_BASE_URL para usar AWS Live)."}
             </p>
           </div>
           <button
@@ -276,6 +300,7 @@ export function InputBarModal({
               </button>
             </div>
             <textarea
+              ref={logsTextareaRef}
               id="inc-inline-logs"
               rows={4}
               value={inlineLogs}

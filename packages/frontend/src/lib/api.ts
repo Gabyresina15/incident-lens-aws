@@ -41,19 +41,25 @@ async function presignedUpload(
   baseUrl: string,
   file: File,
   contentType: UploadRequest["contentType"],
+  onStepMessage: (msg: string) => void,
+  uploadLabel: string,
   signal?: AbortSignal,
 ): Promise<string> {
   if (file.size === 0) {
-    throw new Error(`File "${file.name}" is empty.`);
+    throw new Error(`El archivo "${file.name}" está vacío.`);
   }
   if (file.size > MAX_UPLOAD_BYTES) {
-    throw new Error(`File "${file.name}" exceeds the ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB upload limit.`);
+    throw new Error(
+      `El archivo "${file.name}" supera el límite de ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB.`,
+    );
   }
 
   const reqBody = UploadRequestSchema.parse({
     fileName: sanitizeFileName(file.name, contentType === "text/plain" ? "logs.txt" : "screenshot.png"),
     contentType,
   });
+
+  onStepMessage("Solicitando URL firmada en S3…");
 
   const initRes = await fetch(`${baseUrl}/uploads`, {
     method: "POST",
@@ -64,10 +70,12 @@ async function presignedUpload(
 
   if (!initRes.ok) {
     const errText = await initRes.text().catch(() => "");
-    throw new Error(`POST /uploads failed (${initRes.status}): ${errText || initRes.statusText}`);
+    throw new Error(`Error en POST /uploads (${initRes.status}): ${errText || initRes.statusText}`);
   }
 
   const upload = UploadResponseSchema.parse(await initRes.json());
+
+  onStepMessage(uploadLabel);
 
   const formData = new FormData();
   for (const [k, v] of Object.entries(upload.fields)) {
@@ -82,7 +90,7 @@ async function presignedUpload(
   });
 
   if (!s3Res.ok) {
-    throw new Error(`S3 presigned upload failed (${s3Res.status}) for ${file.name}`);
+    throw new Error(`Falló la carga presignada a S3 (${s3Res.status}) para ${file.name}`);
   }
 
   return upload.key;
@@ -132,30 +140,51 @@ export async function runLiveAnalysis(opts: SubmitLiveOptions): Promise<Incident
   let inlineLogs = opts.inlineLogs?.trim() ? opts.inlineLogs.trim() : undefined;
 
   if (opts.screenshotFile) {
-    onProgress({
-      phase: "UPLOADING_SCREENSHOT",
-      elapsedMs: Date.now() - startedAt,
-      message: `Requesting presigned upload for screenshot (${opts.screenshotFile.name})...`,
-    });
-    screenshotKey = await presignedUpload(baseUrl, opts.screenshotFile, mapImageMimeType(opts.screenshotFile), signal);
+    screenshotKey = await presignedUpload(
+      baseUrl,
+      opts.screenshotFile,
+      mapImageMimeType(opts.screenshotFile),
+      (message) =>
+        onProgress({
+          phase: "UPLOADING_SCREENSHOT",
+          elapsedMs: Date.now() - startedAt,
+          message,
+        }),
+      "Subiendo captura a S3…",
+      signal,
+    );
   }
 
   if (opts.logFile) {
-    onProgress({
-      phase: "UPLOADING_LOGS",
-      elapsedMs: Date.now() - startedAt,
-      message: `Uploading log bundle (${opts.logFile.name}) to S3...`,
-    });
-    logsKey = await presignedUpload(baseUrl, opts.logFile, "text/plain", signal);
+    logsKey = await presignedUpload(
+      baseUrl,
+      opts.logFile,
+      "text/plain",
+      (message) =>
+        onProgress({
+          phase: "UPLOADING_LOGS",
+          elapsedMs: Date.now() - startedAt,
+          message,
+        }),
+      "Subiendo bundle de logs a S3…",
+      signal,
+    );
     inlineLogs = undefined;
   } else if (inlineLogs && inlineLogs.length > 100_000) {
-    onProgress({
-      phase: "UPLOADING_LOGS",
-      elapsedMs: Date.now() - startedAt,
-      message: "Inline log text exceeds 100 KB; uploading via presigned S3 POST...",
-    });
     const blobFile = new File([inlineLogs], "inline-logs.txt", { type: "text/plain" });
-    logsKey = await presignedUpload(baseUrl, blobFile, "text/plain", signal);
+    logsKey = await presignedUpload(
+      baseUrl,
+      blobFile,
+      "text/plain",
+      (message) =>
+        onProgress({
+          phase: "UPLOADING_LOGS",
+          elapsedMs: Date.now() - startedAt,
+          message,
+        }),
+      "Subiendo bundle de logs a S3…",
+      signal,
+    );
     inlineLogs = undefined;
   }
 
@@ -172,7 +201,7 @@ export async function runLiveAnalysis(opts: SubmitLiveOptions): Promise<Incident
   onProgress({
     phase: "SUBMITTING_INCIDENT",
     elapsedMs: Date.now() - startedAt,
-    message: "Starting Step Functions diagnosis pipeline (POST /incidents)...",
+    message: "Ejecutando pipeline Step Functions en AWS…",
   });
 
   const createRes = await fetch(`${baseUrl}/incidents`, {
@@ -184,12 +213,12 @@ export async function runLiveAnalysis(opts: SubmitLiveOptions): Promise<Incident
 
   if (!createRes.ok) {
     const errText = await createRes.text().catch(() => "");
-    throw new Error(`POST /incidents failed (${createRes.status}): ${errText || createRes.statusText}`);
+    throw new Error(`Error en POST /incidents (${createRes.status}): ${errText || createRes.statusText}`);
   }
 
   const created = CreateIncidentResponseSchema.parse(await createRes.json());
   if (created.state === "FAILED") {
-    throw new Error(`Pipeline failed immediately for ${created.incidentId}`);
+    throw new Error(`El pipeline falló al iniciar (${created.incidentId}).`);
   }
 
   while (true) {
@@ -198,22 +227,20 @@ export async function runLiveAnalysis(opts: SubmitLiveOptions): Promise<Incident
     }
     const elapsedMs = Date.now() - startedAt;
     if (elapsedMs > POLL_TIMEOUT_MS) {
-      throw new Error(`Timed out after 6 minutes waiting for ${created.incidentId} to complete.`);
+      throw new Error(`Tiempo de espera agotado (6 min) para ${created.incidentId}.`);
     }
 
     onProgress({
       phase: "POLLING",
       incidentId: created.incidentId,
       elapsedMs,
-      message: created.cacheHit
-        ? `Cache hit! Fetching cached diagnosis for ${created.incidentId}...`
-        : `Polling GET /incidents/${created.incidentId} (${Math.round(elapsedMs / 1000)}s elapsed)...`,
+      message: "Consultando diagnóstico verificado…",
     });
 
     const getRes = await fetch(`${baseUrl}/incidents/${created.incidentId}`, { signal });
     if (!getRes.ok) {
       const errText = await getRes.text().catch(() => "");
-      throw new Error(`GET /incidents/${created.incidentId} failed (${getRes.status}): ${errText || getRes.statusText}`);
+      throw new Error(`Error en GET /incidents/${created.incidentId} (${getRes.status}): ${errText || getRes.statusText}`);
     }
 
     const body: GetIncidentResponse = GetIncidentResponseSchema.parse(await getRes.json());
@@ -221,7 +248,7 @@ export async function runLiveAnalysis(opts: SubmitLiveOptions): Promise<Incident
       return body.result;
     }
     if (body.state === "FAILED") {
-      throw new Error(body.error || `Incident ${created.incidentId} failed during analysis.`);
+      throw new Error(body.error || `El análisis del incidente ${created.incidentId} falló.`);
     }
 
     await sleep(POLL_INTERVAL_MS, signal);

@@ -9,12 +9,11 @@ import {
   ShieldAlert,
   ShieldCheck,
   X,
-  XCircle,
 } from "lucide-react";
 import { AbstentionBanner } from "./components/AbstentionBanner";
 import { AuditDrawer } from "./components/AuditDrawer";
 import { CausalGraphCanvas } from "./components/CausalGraphCanvas";
-import { InputBarModal } from "./components/InputBarModal";
+import { InputBarModal, type ModalPrefill } from "./components/InputBarModal";
 import { NodeInspector } from "./components/NodeInspector";
 import { PipelineStepper } from "./components/PipelineStepper";
 import { WarRoomHeader, type RuntimeMode } from "./components/WarRoomHeader";
@@ -25,6 +24,17 @@ type ResultWithOptionalVision = IncidentResult & { visionSummary?: string };
 
 const pickDefaultNodeId = (res: IncidentResult): string | null =>
   res.causalGraph.rootCauseNodeId ?? res.causalGraph.nodes[0]?.id ?? null;
+
+const deriveLogsText = (res: IncidentResult): string =>
+  res.parsedLogs.map((l) => l.raw).join("\n");
+
+const derivePrimaryService = (res: IncidentResult): string => {
+  const root = res.causalGraph.nodes.find((n) => n.id === res.causalGraph.rootCauseNodeId);
+  if (root?.service) return root.service;
+  if (res.causalGraph.nodes[0]?.service) return res.causalGraph.nodes[0].service;
+  const fromLog = res.parsedLogs.find((l) => l.service)?.service;
+  return fromLog ?? "";
+};
 
 export function App() {
   const apiBaseUrl = useMemo(() => getConfiguredApiBaseUrl(), []);
@@ -38,8 +48,15 @@ export function App() {
     pickDefaultNodeId(SAMPLE_FIXTURE_BUNDLE.result),
   );
   const [demoLogCount, setDemoLogCount] = useState<number>(SAMPLE_FIXTURE_BUNDLE.logs.length);
+  const [currentLogsText, setCurrentLogsText] = useState<string>(() =>
+    deriveLogsText(SAMPLE_FIXTURE_BUNDLE.result),
+  );
+  const [currentService, setCurrentService] = useState<string>(() =>
+    derivePrimaryService(SAMPLE_FIXTURE_BUNDLE.result),
+  );
 
   const [inputModalOpen, setInputModalOpen] = useState(false);
+  const [modalPrefill, setModalPrefill] = useState<ModalPrefill | null>(null);
   const [auditDrawerOpen, setAuditDrawerOpen] = useState(false);
   const [visionLightboxOpen, setVisionLightboxOpen] = useState(false);
 
@@ -82,7 +99,20 @@ export function App() {
     setResult(bundle.result);
     setAlarmChartUrl(bundle.alarmChartUrl);
     setDemoLogCount(bundle.logs.length);
+    setCurrentLogsText(deriveLogsText(bundle.result));
+    setCurrentService(derivePrimaryService(bundle.result));
     setSelectedNodeId(pickDefaultNodeId(bundle.result));
+  };
+
+  const handleAddEvidenceAndReanalyze = () => {
+    setAuditDrawerOpen(false);
+    setModalPrefill({
+      nonce: Date.now(),
+      title: result.title,
+      service: currentService || derivePrimaryService(result),
+      inlineLogs: currentLogsText || deriveLogsText(result),
+    });
+    setInputModalOpen(true);
   };
 
   const handleSubmitLive = async (payload: {
@@ -99,10 +129,14 @@ export function App() {
     setMode("live");
     setIsLiveRunning(true);
     setLiveError(null);
+    setCurrentService(payload.service.trim());
+    if (payload.inlineLogs.trim()) {
+      setCurrentLogsText(payload.inlineLogs.trim());
+    }
     setLiveProgress({
       phase: "SUBMITTING_INCIDENT",
       elapsedMs: 0,
-      message: "Preparando subida de incidente...",
+      message: "Ejecutando pipeline Step Functions en AWS…",
     });
 
     const nextChartUrl = payload.screenshotFile
@@ -125,6 +159,12 @@ export function App() {
       setActivePresetId("live");
       setResult(nextResult);
       setDemoLogCount(nextResult.parsedLogs.length);
+      if (!payload.inlineLogs.trim() && nextResult.parsedLogs.length > 0) {
+        setCurrentLogsText(deriveLogsText(nextResult));
+      }
+      if (!payload.service.trim()) {
+        setCurrentService(derivePrimaryService(nextResult));
+      }
       setSelectedNodeId(pickDefaultNodeId(nextResult));
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
@@ -146,13 +186,16 @@ export function App() {
     setMode("demo");
     setLiveError(null);
     setActivePresetId(payload.matchingPreset.id);
-    setResult({
+    const simulated = {
       ...payload.matchingPreset.result,
       title: payload.title,
-    });
+    };
+    setResult(simulated);
     setAlarmChartUrl(payload.screenshotPreviewUrl ?? payload.matchingPreset.alarmChartUrl);
     setDemoLogCount(payload.matchingPreset.logs.length);
-    setSelectedNodeId(pickDefaultNodeId(payload.matchingPreset.result));
+    setCurrentLogsText(deriveLogsText(simulated));
+    setCurrentService(derivePrimaryService(simulated));
+    setSelectedNodeId(pickDefaultNodeId(simulated));
   };
 
   const totalTokens = result.usage.inputTokens + result.usage.outputTokens;
@@ -196,30 +239,12 @@ export function App() {
           isLiveRunning={isLiveRunning}
           liveProgress={liveProgress}
           liveError={liveError}
+          onCancelLiveRun={cancelLiveRun}
         />
 
         {isLiveRunning ? (
-          /* Clean Live Skeleton replacing stale previous incident panels */
+          /* Clean Live Skeleton (progress message shown once inside PipelineStepper above) */
           <section aria-label="Análisis en progreso" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-500/40 bg-cyan-950/20 px-4 py-3">
-              <div className="space-y-0.5">
-                <div className="text-xs font-semibold text-cyan-200">
-                  Ejecutando pipeline Step Functions en AWS
-                </div>
-                <div className="text-xs text-slate-300 font-mono">
-                  {liveProgress?.message ?? "Procesando incidente..."}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={cancelLiveRun}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/15 cursor-pointer"
-              >
-                <XCircle className="h-3.5 w-3.5" />
-                Cancelar
-              </button>
-            </div>
-
             <div className="rounded-2xl border border-slate-800 bg-[#0f1623] p-5 space-y-3 animate-pulse">
               <div className="h-4 w-48 rounded bg-slate-800" />
               <div className="h-3.5 w-full max-w-2xl rounded bg-slate-800/80" />
@@ -248,7 +273,7 @@ export function App() {
           <>
             <AbstentionBanner
               result={result}
-              onOpenAuditDrawer={() => setAuditDrawerOpen(true)}
+              onAddEvidenceAndReanalyze={handleAddEvidenceAndReanalyze}
             />
 
             {/* Contextual Incident Header + Summary + Multimodal Vision Block */}
@@ -294,7 +319,7 @@ export function App() {
 
                   <p className="text-xs sm:text-sm text-slate-200 leading-relaxed max-w-4xl">
                     {isAbstained
-                      ? "No se emitió diagnóstico causal. Revisa el aviso de abstención superior o abre el Audit Guard."
+                      ? "No se emitió diagnóstico causal. Agrega evidencia para re-analizar o inspecciona las reglas aplicadas en Audit & Hallucination Guard."
                       : result.summary}
                   </p>
                 </div>
@@ -386,6 +411,7 @@ export function App() {
       <InputBarModal
         apiBaseUrl={apiBaseUrl}
         modalOpen={inputModalOpen}
+        prefill={modalPrefill}
         onCloseModal={() => setInputModalOpen(false)}
         onSubmitLive={handleSubmitLive}
         onSimulateDemoUpload={handleSimulateDemoUpload}
@@ -396,6 +422,7 @@ export function App() {
         onClose={() => setAuditDrawerOpen(false)}
         result={result}
         alarmChartUrl={alarmChartUrl}
+        onAddEvidenceAndReanalyze={handleAddEvidenceAndReanalyze}
       />
 
       {/* Lightbox modal for Vision Analysis thumbnail */}

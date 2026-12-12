@@ -7,6 +7,7 @@ interface PipelineStepperProps {
   isLiveRunning: boolean;
   liveProgress: LiveProgress | null;
   liveError: string | null;
+  onCancelLiveRun?: () => void;
 }
 
 interface VisualStage {
@@ -23,6 +24,7 @@ export function PipelineStepper({
   isLiveRunning,
   liveProgress,
   liveError,
+  onCancelLiveRun,
 }: PipelineStepperProps) {
   const timingMap = new Map<StageName, number>(result.timings.map((t) => [t.stage, t.durationMs]));
 
@@ -103,24 +105,34 @@ export function PipelineStepper({
       className="rounded-2xl border border-slate-800/90 bg-[#0f1623]/90 p-3.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
             Pipeline Step Functions
           </span>
-          {isLiveRunning && liveProgress && (
+          {isLiveRunning && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-0.5 text-xs font-medium text-cyan-200">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              {liveProgress.message}
+              {liveProgress?.message ?? "Ejecutando pipeline Step Functions en AWS…"}
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 text-xs text-slate-300 font-mono">
-          <Clock className="h-3.5 w-3.5 text-slate-400" />
-          <span>
+        <div className="flex items-center gap-2.5 text-xs text-slate-300 font-mono">
+          <span className="inline-flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5 text-slate-400" />
             {isLiveRunning
-              ? `${Math.round((liveProgress?.elapsedMs ?? 0) / 1000)}s transcurridos`
+              ? `${Math.round((liveProgress?.elapsedMs ?? 0) / 1000)}s`
               : `Total: ${totalMs.toLocaleString()} ms`}
           </span>
+          {isLiveRunning && onCancelLiveRun && (
+            <button
+              type="button"
+              onClick={onCancelLiveRun}
+              className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-slate-900 px-2.5 py-1 font-sans text-xs font-semibold text-cyan-200 hover:bg-cyan-500/15 cursor-pointer"
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              Cancelar
+            </button>
+          )}
         </div>
       </div>
 

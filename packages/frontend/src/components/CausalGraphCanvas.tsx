@@ -59,6 +59,10 @@ function kindIcon(kind: CausalNode["kind"]) {
   }
 }
 
+function shortKindLabel(kind: CausalNode["kind"]): string {
+  return kind === "API_GATEWAY" ? "API_GW" : kind;
+}
+
 function CausalServiceNode({ data }: NodeProps<CausalFlowNode>) {
   const { causalNode, isRootCause, isSelected } = data;
   const Icon = kindIcon(causalNode.kind);
@@ -72,7 +76,7 @@ function CausalServiceNode({ data }: NodeProps<CausalFlowNode>) {
 
   return (
     <div
-      className={`relative w-[228px] rounded-xl border px-3.5 py-3 shadow-xl transition cursor-pointer select-none ${
+      className={`relative w-[238px] rounded-xl border px-3.5 py-3 shadow-xl transition cursor-pointer select-none ${
         isRootCause
           ? "border-rose-500 bg-[#251019] shadow-rose-950/60 ring-2 ring-rose-500/65"
           : isSelected
@@ -104,10 +108,18 @@ function CausalServiceNode({ data }: NodeProps<CausalFlowNode>) {
           {isRootCause ? <AlertOctagon className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] font-mono uppercase tracking-wide text-slate-300 truncate">
-            {causalNode.service} · {causalNode.kind}
+          <div className="flex items-center justify-between gap-1.5">
+            <span
+              title={causalNode.service}
+              className="min-w-0 truncate text-[11px] font-mono font-medium text-slate-200"
+            >
+              {causalNode.service}
+            </span>
+            <span className="shrink-0 whitespace-nowrap rounded border border-slate-700 bg-slate-900/95 px-1.5 py-0.5 font-mono text-[11px] font-semibold uppercase text-slate-300">
+              {shortKindLabel(causalNode.kind)}
+            </span>
           </div>
-          <div className="mt-0.5 text-xs font-semibold text-slate-100 leading-snug line-clamp-2">
+          <div className="mt-1 text-xs font-semibold text-slate-100 leading-snug line-clamp-2">
             {causalNode.label}
           </div>
         </div>
@@ -206,13 +218,13 @@ export function CausalGraphCanvas({
   const nodes: CausalFlowNode[] = useMemo(
     () =>
       causalGraph.nodes.map((cn) => {
-        const pos = positions.get(cn.id) ?? { id: cn.id, x: 32, y: 36 };
+        const pos = positions.get(cn.id) ?? { id: cn.id, x: 24, y: 28 };
         return {
           id: cn.id,
           type: "causalService",
           position: { x: pos.x, y: pos.y },
-          initialWidth: 228,
-          initialHeight: 112,
+          initialWidth: 238,
+          initialHeight: 114,
           selected: cn.id === selectedNodeId,
           data: {
             causalNode: cn,
