@@ -11,7 +11,7 @@ import {
   TABLE_TTL_ATTRIBUTE,
   UPLOADS_PREFIX,
 } from "@incidentlens/contracts";
-import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { Aws, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import * as apigw from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import { CfnBudget } from "aws-cdk-lib/aws-budgets";
@@ -43,7 +43,7 @@ export interface IncidentLensStackProps extends StackProps {
 export class IncidentLensStack extends Stack {
   constructor(scope: Construct, id: string, props: IncidentLensStackProps) {
     super(scope, id, props);
-    const { bedrock, budgetAlertEmail, reservedConcurrency, enableCloudFront } = props.config;
+    const { bedrock, budgetAlertEmail, reservedConcurrency, enableCloudFront, gemini } = props.config;
 
     // ---------- Static site ----------
     const spaBucket = new s3.Bucket(this, "SpaBucket", {
@@ -112,6 +112,15 @@ export class IncidentLensStack extends Stack {
       BEDROCK_MODEL_ID: bedrock.modelId,
       BEDROCK_EMBED_MODEL_ID: bedrock.embedModelId,
     };
+    // Every function gets the model IDs (the API keys its cache on them, Verify stamps them on the result).
+    // Empty with Bedrock, so that template stays as it was.
+    const providerEnv: Record<string, string> = gemini
+      ? {
+          LLM_PROVIDER: "gemini",
+          GEMINI_MODEL_ID: gemini.modelId,
+          GEMINI_EMBED_MODEL_ID: gemini.embedModelId,
+        }
+      : {};
 
     const createFunction = (
       name: string,
@@ -141,6 +150,7 @@ export class IncidentLensStack extends Stack {
         memorySize: options.memorySize,
         environment: {
           ...bedrockEnv,
+          ...providerEnv,
           ARTIFACTS_BUCKET: artifacts.bucketName,
           TABLE_NAME: table.tableName,
           ...options.environment,
@@ -149,13 +159,24 @@ export class IncidentLensStack extends Stack {
       });
     };
 
-    const vision = createFunction("Vision", "vision", { timeout: Duration.seconds(60), memorySize: 1024 });
+    // Only the three functions that call a model learn where the API key is.
+    const secretEnv: Record<string, string> = gemini ? { GEMINI_SECRET_NAME: gemini.secretName } : {};
+
+    const vision = createFunction("Vision", "vision", {
+      timeout: Duration.seconds(60),
+      memorySize: 1024,
+      environment: secretEnv,
+    });
     const retrieve = createFunction("Retrieve", "retrieve", {
       timeout: Duration.seconds(30),
       memorySize: 512,
-      environment: { RUNBOOKS_INDEX_KEY },
+      environment: { RUNBOOKS_INDEX_KEY, ...secretEnv },
     });
-    const diagnose = createFunction("Diagnose", "diagnose", { timeout: Duration.seconds(90), memorySize: 512 });
+    const diagnose = createFunction("Diagnose", "diagnose", {
+      timeout: Duration.seconds(90),
+      memorySize: 512,
+      environment: secretEnv,
+    });
     const verify = createFunction("Verify", "verify", { timeout: Duration.seconds(30), memorySize: 512 });
 
     // Explicit object actions: CDK's grantRead/grantPut would also allow listing the bucket.
@@ -181,6 +202,17 @@ export class IncidentLensStack extends Stack {
     grantModel(vision, bedrock.modelId);
     grantModel(retrieve, bedrock.embedModelId);
     grantModel(diagnose, bedrock.modelId);
+
+    if (gemini) {
+      // The trailing * covers the random suffix Secrets Manager appends to the ARN.
+      const readApiKey = new iam.PolicyStatement({
+        actions: ["secretsmanager:GetSecretValue"],
+        resources: [
+          `arn:${Aws.PARTITION}:secretsmanager:${Aws.REGION}:${Aws.ACCOUNT_ID}:secret:${gemini.secretName}*`,
+        ],
+      });
+      for (const fn of [vision, retrieve, diagnose]) fn.addToRolePolicy(readApiKey);
+    }
 
     // ---------- Orchestration ----------
     const markFailed = new tasks.DynamoUpdateItem(this, "MarkFailed", {

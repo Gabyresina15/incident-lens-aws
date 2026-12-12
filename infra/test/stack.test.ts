@@ -179,3 +179,99 @@ describe("ENABLE_CLOUDFRONT=false", () => {
     expect(() => synth({ ENABLE_CLOUDFRONT: "no" })).toThrow(/ENABLE_CLOUDFRONT/);
   });
 });
+
+describe("LLM_PROVIDER=bedrock (default)", () => {
+  it("synthesizes the same template whether or not the Gemini settings are present", () => {
+    const explicit = synth({
+      LLM_PROVIDER: "bedrock",
+      GEMINI_MODEL_ID: "gemini-3.8-flash",
+      GEMINI_SECRET_NAME: "incidentlens/gemini-api-key",
+      GEMINI_API_KEY: "not-a-real-key",
+    });
+    const json = explicit.toJSON();
+    expect(json).toEqual(synth().toJSON());
+    expect(JSON.stringify(json)).not.toMatch(/GEMINI|LLM_PROVIDER|secretsmanager|not-a-real-key/);
+  });
+
+  it("rejects unknown providers", () => {
+    expect(() => synth({ LLM_PROVIDER: "openai" })).toThrow(/LLM_PROVIDER/);
+  });
+});
+
+describe("LLM_PROVIDER=gemini", () => {
+  const secretName = "incidentlens/gemini-api-key";
+  let template: Template;
+  beforeAll(() => {
+    template = synth(
+      { GEMINI_API_KEY: "not-a-real-key" },
+      { LLM_PROVIDER: "gemini", GEMINI_SECRET_NAME: secretName },
+    );
+  });
+
+  /** Logical ids look like VisionFunction1A2B3C4D. */
+  const byFunction = () =>
+    Object.fromEntries(
+      Object.entries(template.findResources("AWS::Lambda::Function")).map(([id, fn]) => [
+        id.slice(0, id.indexOf("Function")),
+        fn.Properties.Environment.Variables as Record<string, unknown>,
+      ]),
+    );
+
+  it("gives every function the model IDs, and only the model callers the secret name", () => {
+    const env = byFunction();
+    expect(Object.keys(env).sort()).toEqual(["Api", "Diagnose", "Retrieve", "Verify", "Vision"]);
+    for (const variables of Object.values(env)) {
+      expect(variables).toMatchObject({
+        LLM_PROVIDER: "gemini",
+        GEMINI_MODEL_ID: "gemini-3.5-flash-lite",
+        GEMINI_EMBED_MODEL_ID: "gemini-embedding-2",
+      });
+    }
+    for (const name of ["Vision", "Retrieve", "Diagnose"]) expect(env[name]!.GEMINI_SECRET_NAME).toBe(secretName);
+    for (const name of ["Api", "Verify"]) expect(env[name]!.GEMINI_SECRET_NAME).toBeUndefined();
+  });
+
+  it("grants GetSecretValue on that secret only, to those three roles only", () => {
+    const grants = Object.values(template.findResources("AWS::IAM::Policy")).flatMap((policy) =>
+      (policy.Properties.PolicyDocument.Statement as { Action: string | string[]; Resource: unknown }[])
+        .filter((s) => [s.Action].flat().some((a) => a.startsWith("secretsmanager:")))
+        .map((s) => ({ roles: policy.Properties.Roles as { Ref: string }[], ...s })),
+    );
+    expect(grants.map((g) => g.roles[0]!.Ref.slice(0, g.roles[0]!.Ref.indexOf("Role"))).sort()).toEqual([
+      "Diagnose",
+      "Retrieve",
+      "Vision",
+    ]);
+    for (const grant of grants) {
+      expect(grant.Action).toBe("secretsmanager:GetSecretValue");
+      expect(grant.Resource).toEqual({
+        "Fn::Join": [
+          "",
+          [
+            "arn:",
+            { Ref: "AWS::Partition" },
+            ":secretsmanager:",
+            { Ref: "AWS::Region" },
+            ":",
+            { Ref: "AWS::AccountId" },
+            `:secret:${secretName}*`,
+          ],
+        ],
+      });
+    }
+  });
+
+  it("never creates the secret or embeds a key", () => {
+    template.resourceCountIs("AWS::SecretsManager::Secret", 0);
+    expect(JSON.stringify(template.toJSON())).not.toContain("not-a-real-key");
+  });
+
+  it.each([
+    [{}, /requires GEMINI_SECRET_NAME/],
+    [{ GEMINI_SECRET_NAME: "AIzaNotARealKey" }, /looks like an API key/],
+    [{ GEMINI_SECRET_NAME: "incidentlens/*" }, /secret name/],
+    [{ GEMINI_SECRET_NAME: "arn:aws:secretsmanager:us-east-2:x:secret:y" }, /secret name/],
+  ])("fails synth with a clear message for %j", (env: Record<string, string>, message) => {
+    expect(() => synth({ LLM_PROVIDER: "gemini", ...env })).toThrow(message);
+  });
+});

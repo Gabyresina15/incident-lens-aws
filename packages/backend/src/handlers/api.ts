@@ -7,7 +7,6 @@ import {
   IncidentIdSchema,
   IncidentInputSchema,
   IncidentResultSchema,
-  loadBedrockConfig,
   MAX_UPLOAD_BYTES,
   type PipelineState,
   resultKey,
@@ -65,7 +64,7 @@ async function createUpload(deps: ApiDeps, body: unknown) {
  */
 async function computeCacheKey(deps: ApiDeps, input: IncidentInput): Promise<string | undefined> {
   const hash = createHash("sha256");
-  const { modelId, embedModelId } = loadBedrockConfig();
+  const { modelId, embedModelId } = deps.config;
   const { logsKey, screenshotKey, title, service, description, logs } = input;
   hash.update(JSON.stringify([modelId, embedModelId, title, service, description, logs]));
   for (const key of [logsKey, screenshotKey]) {

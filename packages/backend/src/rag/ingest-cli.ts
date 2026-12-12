@@ -1,11 +1,11 @@
-/** npm run ingest -- [--corpus-dir <dir>] [--out <file>] [--mock] */
+/** npm run ingest -- [--corpus-dir <dir>] [--out <file>] [--mock]; LLM_PROVIDER picks the embedding model. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { RUNBOOKS_INDEX_KEY } from "@incidentlens/contracts";
-import { AwsBedrockPort } from "../bedrock/aws-bedrock-port";
 import { HeuristicMockBedrockPort, MOCK_EMBED_MODEL_ID } from "../bedrock/mock";
+import { createLlmPort } from "../llm/factory";
 import { buildIndex, readCorpus, SAMPLE_CORPUS_DIR } from "./ingest";
 
 const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -30,7 +30,7 @@ if (corpus.length === 0 && !values["corpus-dir"]) {
 if (corpus.length === 0) throw new Error(`No postmortems found in ${corpusDir}`);
 
 const mock = values.mock || process.env.BEDROCK_MOCK === "1";
-const bedrock = mock ? new HeuristicMockBedrockPort() : new AwsBedrockPort();
+const bedrock = mock ? new HeuristicMockBedrockPort() : createLlmPort();
 const index = await buildIndex(corpus, bedrock, mock ? MOCK_EMBED_MODEL_ID : bedrock.config.embedModelId);
 
 const out = resolve(cwd, values.out ?? resolve(repoRoot, "packages/backend/dist", RUNBOOKS_INDEX_KEY));
