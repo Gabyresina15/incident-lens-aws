@@ -94,7 +94,7 @@ function CausalServiceNode({ data }: NodeProps<CausalFlowNode>) {
             {isRootCause ? <AlertOctagon className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
           </div>
           <div className="min-w-0">
-            <div className="text-[11px] font-mono uppercase tracking-wide text-slate-400 truncate">
+            <div className="text-[11px] font-mono uppercase tracking-wide text-slate-300 truncate">
               {causalNode.service} · {causalNode.kind}
             </div>
             <div className="text-xs font-semibold text-slate-100 leading-snug line-clamp-2">
@@ -127,13 +127,18 @@ function CausalServiceNode({ data }: NodeProps<CausalFlowNode>) {
 
 const nodeTypes = { causalService: CausalServiceNode };
 
+/** maxZoom keeps small graphs (the 2-node abstention case) from being blown up past the canvas. */
+const FIT_VIEW_OPTIONS = { padding: 0.25, maxZoom: 1.15 };
+
 interface CausalGraphCanvasProps {
+  incidentId: string;
   causalGraph: CausalGraph;
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string) => void;
 }
 
 export function CausalGraphCanvas({
+  incidentId,
   causalGraph,
   selectedNodeId,
   onSelectNode,
@@ -148,6 +153,9 @@ export function CausalGraphCanvas({
           id: cn.id,
           type: "causalService",
           position: { x: pos.x, y: pos.y },
+          // The MiniMap draws nothing without dimensions; the rendered size is measured from the DOM.
+          initialWidth: 250,
+          initialHeight: 100,
           selected: cn.id === selectedNodeId,
           data: {
             causalNode: cn,
@@ -173,7 +181,7 @@ export function CausalGraphCanvas({
           strokeWidth: 2,
         },
         labelStyle: {
-          fill: "#e2e8f0",
+          fill: "#f1f5f9",
           fontSize: 11,
           fontFamily: "ui-monospace, monospace",
         },
@@ -198,7 +206,7 @@ export function CausalGraphCanvas({
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
             Interactive Causal Graph
           </h2>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-300">
             Click any node to inspect verbatim log lines, matched postmortems &amp; CLI runbooks
           </p>
         </div>
@@ -225,20 +233,24 @@ export function CausalGraphCanvas({
           </div>
         ) : (
           <ReactFlow
-            key={causalGraph.nodes.map((n) => n.id).join(",")}
+            // A new incident remounts the flow, so fitView runs again once its nodes are measured.
+            key={incidentId}
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
             onNodeClick={(_event, node) => onSelectNode(node.id)}
             fitView
-            fitViewOptions={{ padding: 0.25 }}
+            fitViewOptions={FIT_VIEW_OPTIONS}
             nodesDraggable={true}
             nodesConnectable={false}
             proOptions={{ hideAttribution: true }}
           >
             <Background color="#1e293b" gap={20} size={1} />
-            <Controls showInteractive={false} />
+            <Controls showInteractive={false} fitViewOptions={FIT_VIEW_OPTIONS} />
             <MiniMap
+              // Small so it does not cover nodes; hidden on phones, where it always would.
+              style={{ width: 120, height: 80 }}
+              className="!hidden sm:!block"
               nodeColor={(n) => {
                 const d = n.data as CausalNodeData | undefined;
                 if (d?.isRootCause) return "#f43f5e";

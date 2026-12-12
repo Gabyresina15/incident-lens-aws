@@ -198,7 +198,9 @@ export function App() {
                 )}
               </div>
               <p className="mt-1 text-xs sm:text-sm text-slate-200 leading-relaxed">
-                {result.summary}
+                {result.status === "INSUFFICIENT_EVIDENCE"
+                  ? "No diagnosis was emitted. See the abstention notice above for the reason."
+                  : result.summary}
               </p>
             </div>
 
@@ -234,6 +236,7 @@ export function App() {
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           <div className="lg:col-span-7">
             <CausalGraphCanvas
+              incidentId={result.incidentId}
               causalGraph={result.causalGraph}
               selectedNodeId={selectedNodeId}
               onSelectNode={setSelectedNodeId}
