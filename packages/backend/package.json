@@ -3,16 +3,25 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "ingest": "tsx src/rag/ingest-cli.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1189.0",
     "@aws-sdk/client-dynamodb": "^3.1189.0",
     "@aws-sdk/client-s3": "^3.1189.0",
     "@aws-sdk/client-sfn": "^3.1189.0",
     "@aws-sdk/lib-dynamodb": "^3.1189.0",
     "@aws-sdk/s3-presigned-post": "^3.1189.0",
-    "@incidentlens/contracts": "^2.0.0"
+    "@incidentlens/contracts": "^2.0.0",
+    "aws-xray-sdk-core": "^3.10.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.165"
