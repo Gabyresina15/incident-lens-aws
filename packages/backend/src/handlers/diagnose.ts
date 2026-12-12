@@ -1,4 +1,4 @@
-import { stage } from "../stage";
+import { diagnoseHandler } from "../pipeline/run";
+import { getDeps } from "../runtime/deps";
 
-// STUB. To implement: build the causal graph with BedrockPort.converse; also emit Tokens.
-export const handler = stage("ConverseMs");
+export const handler = diagnoseHandler(getDeps);

@@ -1,4 +1,4 @@
-import { stage } from "../stage";
+import { visionHandler } from "../pipeline/run";
+import { getDeps } from "../runtime/deps";
 
-// STUB. To implement: parse log lines and read the screenshot with BedrockPort.converse.
-export const handler = stage("VisionMs");
+export const handler = visionHandler(getDeps);
