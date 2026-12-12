@@ -101,10 +101,21 @@ describe("vision stage", () => {
     expect(VisionArtifactSchema.parse(await getJson(deps.store, visionKey(missing))).mode).toBe("LOG_ONLY");
 
     const gifKey = SCREENSHOT_KEY.replace(".png", ".gif");
-    await deps.store.put(gifKey, PNG);
+    await deps.store.put(gifKey, new TextEncoder().encode("GIF89a-not-supported"));
     const gif = await seedIncident(deps, { title: "t", logs: LOGS, screenshotKey: gifKey }, "inc_test-0003");
     await visionHandler(() => deps)(gif);
     expect(VisionArtifactSchema.parse(await getJson(deps.store, visionKey(gif))).mode).toBe("LOG_ONLY");
+  });
+
+  it("recognises a screenshot by its bytes when the file name has no extension", async () => {
+    const { port, calls } = recordingBedrock(() => JSON.stringify({ summary: "p99 spike", metrics: [], anomalies: [] }));
+    const deps = makeDeps({ bedrock: port });
+    const key = "uploads/00000000-0000-4000-8000-000000000000/dashboard_export_truncated";
+    await deps.store.put(key, Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
+    const state = await seedIncident(deps, { title: "t", screenshotKey: key }, "inc_test-0009");
+    await visionHandler(() => deps)(state);
+    expect(VisionArtifactSchema.parse(await getJson(deps.store, visionKey(state))).mode).toBe("VISION");
+    expect(calls[0]!.messages[0]!.content[0]).toMatchObject({ type: "image", format: "jpeg" });
   });
 
   it("reads uploaded logs and fails clearly when they are gone", async () => {

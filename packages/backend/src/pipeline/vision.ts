@@ -14,7 +14,12 @@ Report only what is visible. Respond with one JSON object and nothing else:
 
 type ImageFormat = Extract<ContentBlock, { type: "image" }>["format"];
 
-function imageFormat(key: string): ImageFormat | undefined {
+/** The bytes decide; the file name is only a fallback, since clients may truncate the extension away. */
+function imageFormat(key: string, bytes: Uint8Array): ImageFormat | undefined {
+  const starts = (signature: number[], offset = 0) => signature.every((b, i) => bytes[offset + i] === b);
+  if (starts([0x89, 0x50, 0x4e, 0x47])) return "png";
+  if (starts([0xff, 0xd8, 0xff])) return "jpeg";
+  if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return "webp";
   const ext = key.split(".").pop()?.toLowerCase();
   if (ext === "png" || ext === "webp") return ext;
   return ext === "jpg" || ext === "jpeg" ? "jpeg" : undefined;
@@ -36,10 +41,10 @@ async function analyse(deps: PipelineDeps, input: IncidentInput): Promise<Omit<V
   const noUsage = { inputTokens: 0, outputTokens: 0 };
   if (!input.screenshotKey) return { mode: "LOG_ONLY", reason: "No screenshot provided", usage: noUsage };
   try {
-    const format = imageFormat(input.screenshotKey);
-    if (!format) return { mode: "LOG_ONLY", reason: "Unsupported screenshot format", usage: noUsage };
     const bytes = await deps.store.get(input.screenshotKey);
     if (!bytes?.length) return { mode: "LOG_ONLY", reason: "Screenshot not found", usage: noUsage };
+    const format = imageFormat(input.screenshotKey, bytes);
+    if (!format) return { mode: "LOG_ONLY", reason: "Unsupported screenshot format", usage: noUsage };
     const out = await deps.bedrock.converse({
       system: SYSTEM,
       messages: [
