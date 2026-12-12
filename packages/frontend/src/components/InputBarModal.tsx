@@ -1,19 +1,19 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { MAX_UPLOAD_BYTES } from "@incidentlens/contracts";
-import { AlertCircle, FileUp, ImagePlus, Play, Sparkles, UploadCloud, X } from "lucide-react";
-import { DEMO_PRESETS, SAMPLE_FIXTURE_BUNDLE, type DemoBundle } from "../data/demos";
-import type { RuntimeMode } from "./WarRoomHeader";
+import { FileUp, ImagePlus, Sparkles, UploadCloud, X } from "lucide-react";
+import { DEMO_PRESETS, type DemoBundle } from "../data/demos";
+
+const QUICK_SAMPLE_LOGS = `2026-12-10T14:02:03.118Z INFO PaymentsDB [req-01] process 4121 still waiting for ShareLock on transaction 88213 after 1000.092 ms
+2026-12-10T14:02:41.530Z INFO PaymentsDB [req-02] duration: 38214.771 ms  statement: UPDATE ledger_entries SET reconciled = true WHERE batch_date = '2026-12-09'
+2026-12-10T14:03:05.902Z FATAL PaymentsDB [req-03] remaining connection slots are reserved for roles with the SUPERUSER attribute
+2026-12-10T14:03:09.244Z ERROR CheckoutLambda [req-04] ConnectionAcquireTimeout: could not acquire a connection to payments-db after 5000ms (pool size=10, waiting=37)
+2026-12-10T14:03:27.901Z ERROR CheckoutLambda [req-05] Task timed out after 29.00 seconds
+2026-12-10T14:03:28.012Z ERROR API-GW [req-06] POST /checkout status=504 integrationLatencyMs=29001 responseLatencyMs=29012`;
 
 interface InputBarModalProps {
-  activePresetId: string;
-  mode: RuntimeMode;
   apiBaseUrl: string;
   modalOpen: boolean;
-  isLiveRunning: boolean;
-  liveError: string | null;
-  onSelectPreset: (bundle: DemoBundle) => void;
   onCloseModal: () => void;
-  onOpenModal: () => void;
   onSubmitLive: (payload: {
     title: string;
     service: string;
@@ -30,15 +30,9 @@ interface InputBarModalProps {
 }
 
 export function InputBarModal({
-  activePresetId,
-  mode,
   apiBaseUrl,
   modalOpen,
-  isLiveRunning,
-  liveError,
-  onSelectPreset,
   onCloseModal,
-  onOpenModal,
   onSubmitLive,
   onSimulateDemoUpload,
 }: InputBarModalProps) {
@@ -51,7 +45,21 @@ export function InputBarModal({
   const [screenshotPreview, setScreenshotPreview] = useState<string | undefined>(undefined);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const hasLiveApi = Boolean(apiBaseUrl);
   const maxMb = Math.round(MAX_UPLOAD_BYTES / 1024 / 1024);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    titleInputRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseModal();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [modalOpen, onCloseModal]);
+
+  if (!modalOpen) return null;
 
   const handleFilePick = (file: File | undefined, kind: "log" | "screenshot") => {
     setFormError(null);
@@ -64,15 +72,14 @@ export function InputBarModal({
       return;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
-      setFormError(`"${file.name}" exceeds the ${maxMb} MB limit.`);
+      setFormError(`"${file.name}" supera el límite de ${maxMb} MB.`);
       return;
     }
     if (kind === "log") {
       setLogFile(file);
     } else {
       setScreenshotFile(file);
-      const url = URL.createObjectURL(file);
-      setScreenshotPreview(url);
+      setScreenshotPreview(URL.createObjectURL(file));
     }
   };
 
@@ -81,19 +88,15 @@ export function InputBarModal({
     setFormError(null);
 
     if (!title.trim()) {
-      setFormError("Incident title is required.");
+      setFormError("El título del incidente es obligatorio.");
       return;
     }
     if (!logFile && !screenshotFile && !inlineLogs.trim()) {
-      setFormError("Provide at least one of: screenshot, log file, or inline log lines.");
+      setFormError("Adjunta al menos un screenshot, un archivo de logs o pega líneas de log.");
       return;
     }
 
-    if (mode === "live") {
-      if (!apiBaseUrl) {
-        setFormError("VITE_API_BASE_URL is not configured. Switch to Demo mode or set VITE_API_BASE_URL.");
-        return;
-      }
+    if (hasLiveApi) {
       onSubmitLive({
         title,
         service,
@@ -106,7 +109,7 @@ export function InputBarModal({
       return;
     }
 
-    // Demo mode local preview: zero network errors
+    // Local Demo simulation when VITE_API_BASE_URL is unset
     const lower = `${title} ${service} ${inlineLogs}`.toLowerCase();
     const matched =
       lower.includes("auth") || lower.includes("429") || lower.includes("dynamo")
@@ -123,228 +126,189 @@ export function InputBarModal({
   };
 
   return (
-    <>
-      {/* Persistent One-Click Demo Presets & Upload Trigger Bar */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
-            <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-            Demo Presets:
-          </span>
-
-          {DEMO_PRESETS.map((preset) => {
-            const active = activePresetId === preset.id;
-            const isAbstention = preset.result.status === "INSUFFICIENT_EVIDENCE";
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => onSelectPreset(preset)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
-                  active
-                    ? isAbstention
-                      ? "border-amber-500/60 bg-amber-500/20 text-amber-200"
-                      : "border-cyan-500/60 bg-cyan-500/20 text-cyan-200"
-                    : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-600"
-                }`}
-                title={preset.description}
-              >
-                <Play className="h-3 w-3 shrink-0" />
-                <span>{preset.shortLabel}</span>
-              </button>
-            );
-          })}
-
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCloseModal();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="upload-modal-title"
+        className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-[#0b101b] shadow-2xl overflow-hidden"
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-slate-800 px-5 py-4">
+          <div>
+            <h2 id="upload-modal-title" className="text-base font-bold text-slate-100">
+              {hasLiveApi
+                ? "Analizar incidente en vivo (Pipeline AWS)"
+                : "Simular análisis de incidente (Modo Demo local)"}
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              {hasLiveApi
+                ? `Sube logs y/o captura de alarma vía presigned S3 POST hacia ${apiBaseUrl}`
+                : "VITE_API_BASE_URL no está configurada; el envío usará simulación local sin llamadas de red."}
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() => onSelectPreset(SAMPLE_FIXTURE_BUNDLE)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
-              activePresetId === SAMPLE_FIXTURE_BUNDLE.id
-                ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-200"
-                : "border-slate-800 bg-slate-950/70 text-slate-400 hover:border-slate-600 hover:text-slate-200"
-            }`}
-            title={SAMPLE_FIXTURE_BUNDLE.description}
+            onClick={onCloseModal}
+            aria-label="Cerrar modal de carga de incidente"
+            className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-300 hover:bg-slate-800 hover:text-slate-100 cursor-pointer"
           >
-            <span>{SAMPLE_FIXTURE_BUNDLE.shortLabel}</span>
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenModal}
-            disabled={isLiveRunning}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-cyan-500/50 disabled:opacity-50 transition cursor-pointer"
-          >
-            <UploadCloud className="h-3.5 w-3.5 text-cyan-400" />
-            Logs &amp; Screenshot Modal
-          </button>
-        </div>
-      </section>
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label htmlFor="inc-title" className="block text-xs font-semibold text-slate-200 mb-1.5">
+                Título del incidente *
+              </label>
+              <input
+                ref={titleInputRef}
+                id="inc-title"
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={200}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+                placeholder="Ej. Checkout 504 latency spike"
+              />
+            </div>
+            <div>
+              <label htmlFor="inc-service" className="block text-xs font-semibold text-slate-200 mb-1.5">
+                Servicio principal (opcional)
+              </label>
+              <input
+                id="inc-service"
+                type="text"
+                value={service}
+                onChange={(e) => setService(e.target.value)}
+                maxLength={100}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+                placeholder="Ej. CheckoutLambda"
+              />
+            </div>
+          </div>
 
-      {liveError && (
-        <div className="rounded-xl border border-rose-500/45 bg-rose-950/30 px-4 py-2.5 text-xs text-rose-200 flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-          <span>{liveError}</span>
-        </div>
-      )}
+          <div>
+            <label htmlFor="inc-description" className="block text-xs font-semibold text-slate-200 mb-1.5">
+              Contexto / descripción (opcional)
+            </label>
+            <input
+              id="inc-description"
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              maxLength={4000}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+              placeholder="Qué reportó el ingeniero on-call o la alarma..."
+            />
+          </div>
 
-      {/* Upload / Submit Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Submit Incident Bundle"
-            className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl overflow-hidden"
-          >
-            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
-              <div>
-                <h2 className="text-sm font-bold text-slate-100">
-                  Submit Incident Bundle ({mode === "live" ? "Live API" : "Demo Mode"})
-                </h2>
-                <p className="text-[11px] text-slate-400">
-                  {mode === "live"
-                    ? `Presigned S3 upload + Step Functions run via ${apiBaseUrl || "unconfigured API"}`
-                    : "Runs locally with zero network errors; switch to Live when VITE_API_BASE_URL is set."}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onCloseModal}
-                className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 hover:text-slate-100 cursor-pointer"
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label
+                htmlFor="inc-screenshot"
+                className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 bg-slate-900/50 p-3.5 text-center hover:border-cyan-400/60 transition cursor-pointer"
               >
-                <X className="h-4 w-4" />
-              </button>
+                <ImagePlus className="h-5 w-5 text-cyan-400 mb-1.5" />
+                <span className="text-xs font-medium text-slate-200 break-all">
+                  {screenshotFile ? screenshotFile.name : "Subir captura de alarma (PNG/JPEG/WEBP)"}
+                </span>
+                <span className="text-[11px] text-slate-400 mt-0.5">Máx. {maxMb} MB</span>
+              </label>
+              <input
+                id="inc-screenshot"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                onChange={(e) => handleFilePick(e.target.files?.[0], "screenshot")}
+              />
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                    Incident Title *
-                  </label>
-                  <input
-                    type="text"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    maxLength={200}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
-                    placeholder="e.g. Checkout 504 latency spike"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                    Primary Service (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={service}
-                    onChange={(e) => setService(e.target.value)}
-                    maxLength={100}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
-                    placeholder="e.g. CheckoutLambda"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                  Description (optional)
-                </label>
-                <input
-                  type="text"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  maxLength={4000}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
-                  placeholder="Context observed by the on-call engineer..."
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 bg-slate-900/50 p-3 text-center hover:border-cyan-500/60 transition cursor-pointer">
-                  <ImagePlus className="h-5 w-5 text-cyan-400 mb-1" />
-                  <span className="text-xs font-medium text-slate-200">
-                    {screenshotFile ? screenshotFile.name : "Upload Alarm Screenshot"}
-                  </span>
-                  <span className="text-[10px] text-slate-400 mt-0.5">
-                    PNG / JPEG / WEBP · max {maxMb} MB
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="hidden"
-                    onChange={(e) => handleFilePick(e.target.files?.[0], "screenshot")}
-                  />
-                </label>
-
-                <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 bg-slate-900/50 p-3 text-center hover:border-cyan-500/60 transition cursor-pointer">
-                  <FileUp className="h-5 w-5 text-violet-400 mb-1" />
-                  <span className="text-xs font-medium text-slate-200">
-                    {logFile ? logFile.name : "Upload Log Bundle"}
-                  </span>
-                  <span className="text-[10px] text-slate-400 mt-0.5">
-                    .json / .log / .txt · max {maxMb} MB
-                  </span>
-                  <input
-                    type="file"
-                    accept=".json,.log,.txt,text/plain,application/json"
-                    className="hidden"
-                    onChange={(e) => handleFilePick(e.target.files?.[0], "log")}
-                  />
-                </label>
-              </div>
-
-              {screenshotPreview && (
-                <div className="rounded-lg border border-slate-800 bg-slate-900 p-2">
-                  <img
-                    src={screenshotPreview}
-                    alt="Uploaded screenshot preview"
-                    className="max-h-32 w-auto mx-auto rounded"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                  Or Paste Inline Logs (optional)
-                </label>
-                <textarea
-                  rows={4}
-                  value={inlineLogs}
-                  onChange={(e) => setInlineLogs(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-[11px] text-slate-100 focus:border-cyan-500 focus:outline-none"
-                  placeholder="2026-12-10T14:03:05.902Z FATAL PaymentsDB remaining connection slots are reserved..."
-                />
-              </div>
-
-              {formError && (
-                <div className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
-                  {formError}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={onCloseModal}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-400 transition cursor-pointer"
-                >
-                  <UploadCloud className="h-3.5 w-3.5" />
-                  {mode === "live" ? "Run Live Analysis" : "Analyze in Demo Mode"}
-                </button>
-              </div>
-            </form>
+            <div>
+              <label
+                htmlFor="inc-logfile"
+                className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 bg-slate-900/50 p-3.5 text-center hover:border-violet-400/60 transition cursor-pointer"
+              >
+                <FileUp className="h-5 w-5 text-violet-400 mb-1.5" />
+                <span className="text-xs font-medium text-slate-200 break-all">
+                  {logFile ? logFile.name : "Subir archivo de logs (.json/.log/.txt)"}
+                </span>
+                <span className="text-[11px] text-slate-400 mt-0.5">Máx. {maxMb} MB</span>
+              </label>
+              <input
+                id="inc-logfile"
+                type="file"
+                accept=".json,.log,.txt,text/plain,application/json"
+                className="sr-only"
+                onChange={(e) => handleFilePick(e.target.files?.[0], "log")}
+              />
+            </div>
           </div>
-        </div>
-      )}
-    </>
+
+          {screenshotPreview && (
+            <div className="rounded-lg border border-slate-800 bg-slate-900 p-2">
+              <img
+                src={screenshotPreview}
+                alt="Vista previa de captura adjunta"
+                className="max-h-32 w-auto mx-auto rounded"
+              />
+            </div>
+          )}
+
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label htmlFor="inc-inline-logs" className="text-xs font-semibold text-slate-200">
+                O pegar líneas de log inline (opcional)
+              </label>
+              <button
+                type="button"
+                onClick={() => setInlineLogs(QUICK_SAMPLE_LOGS)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-300 hover:text-cyan-200 cursor-pointer"
+              >
+                <Sparkles className="h-3 w-3" />
+                Rellenar logs de ejemplo
+              </button>
+            </div>
+            <textarea
+              id="inc-inline-logs"
+              rows={4}
+              value={inlineLogs}
+              onChange={(e) => setInlineLogs(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+              placeholder="2026-12-10T14:03:05.902Z FATAL PaymentsDB remaining connection slots are reserved..."
+            />
+          </div>
+
+          {formError && (
+            <div role="alert" className="rounded-lg border border-rose-500/45 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
+              {formError}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={onCloseModal}
+              className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300 transition cursor-pointer"
+            >
+              <UploadCloud className="h-4 w-4" />
+              {hasLiveApi ? "Ejecutar análisis en vivo" : "Analizar en modo Demo"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }

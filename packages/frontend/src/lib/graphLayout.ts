@@ -8,7 +8,7 @@ export interface PositionedNode {
 
 /**
  * Computes a deterministic left-to-right topological DAG layout for CausalGraph.
- * Edges point from cause -> effect (`source` -> `target`).
+ * Generous horizontal/vertical spacing prevents edge labels from colliding with node cards.
  */
 export function layoutCausalGraph(graph: CausalGraph): Map<string, PositionedNode> {
   const depth = new Map<string, number>();
@@ -16,7 +16,6 @@ export function layoutCausalGraph(graph: CausalGraph): Map<string, PositionedNod
     depth.set(node.id, 0);
   }
 
-  // Longest-path layering with cycle guard (up to V passes)
   const maxPasses = Math.max(1, graph.nodes.length);
   for (let pass = 0; pass < maxPasses; pass++) {
     let changed = false;
@@ -39,8 +38,9 @@ export function layoutCausalGraph(graph: CausalGraph): Map<string, PositionedNod
     columns.set(col, list);
   }
 
-  const colSpacing = 310;
-  const rowSpacing = 155;
+  // Node width is 228px -> 368px column spacing leaves 140px clear gap for centered edge pills.
+  const colSpacing = 368;
+  const rowSpacing = 180;
   const result = new Map<string, PositionedNode>();
 
   const maxColSize = Math.max(1, ...Array.from(columns.values()).map((c) => c.length));
@@ -52,8 +52,8 @@ export function layoutCausalGraph(graph: CausalGraph): Map<string, PositionedNod
     ids.forEach((id, rowIdx) => {
       result.set(id, {
         id,
-        x: 40 + col * colSpacing,
-        y: 40 + yOffset + rowIdx * rowSpacing,
+        x: 24 + col * colSpacing,
+        y: 28 + yOffset + rowIdx * rowSpacing,
       });
     });
   }

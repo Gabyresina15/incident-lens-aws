@@ -1,19 +1,23 @@
 import { useMemo } from "react";
 import {
   Background,
+  BaseEdge,
   Controls,
+  EdgeLabelRenderer,
+  getSmoothStepPath,
   Handle,
   MarkerType,
-  MiniMap,
   Position,
   ReactFlow,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import type { CausalGraph, CausalNode } from "@incidentlens/contracts";
+import type { CausalGraph, CausalNode, IncidentStatus } from "@incidentlens/contracts";
 import {
   AlertOctagon,
+  AlertTriangle,
   Box,
   Cpu,
   Database,
@@ -30,6 +34,13 @@ type CausalNodeData = {
 };
 
 type CausalFlowNode = Node<CausalNodeData, "causalService">;
+
+type CausalEdgeData = {
+  edgeLabel?: string;
+  isRootSource: boolean;
+};
+
+type CausalFlowEdge = Edge<CausalEdgeData, "causalEdge">;
 
 function kindIcon(kind: CausalNode["kind"]) {
   switch (kind) {
@@ -56,17 +67,17 @@ function CausalServiceNode({ data }: NodeProps<CausalFlowNode>) {
     causalNode.role === "ROOT_CAUSE"
       ? "bg-rose-500/25 text-rose-200 border-rose-500/60"
       : causalNode.role === "PROPAGATION"
-        ? "bg-amber-500/20 text-amber-200 border-amber-500/40"
-        : "bg-sky-500/20 text-sky-200 border-sky-500/40";
+        ? "bg-amber-500/20 text-amber-200 border-amber-500/45"
+        : "bg-sky-500/20 text-sky-200 border-sky-500/45";
 
   return (
     <div
-      className={`relative w-[250px] rounded-xl border px-3.5 py-3 shadow-xl transition cursor-pointer select-none ${
+      className={`relative w-[228px] rounded-xl border px-3.5 py-3 shadow-xl transition cursor-pointer select-none ${
         isRootCause
-          ? "border-rose-500 bg-rose-950/75 shadow-rose-950/60 ring-2 ring-rose-500/70"
+          ? "border-rose-500 bg-[#251019] shadow-rose-950/60 ring-2 ring-rose-500/65"
           : isSelected
-            ? "border-cyan-400 bg-slate-900 shadow-cyan-950/50 ring-2 ring-cyan-400/50"
-            : "border-slate-700 bg-slate-900/95 hover:border-slate-500"
+            ? "border-cyan-400 bg-[#121c2e] shadow-cyan-950/50 ring-2 ring-cyan-400/50"
+            : "border-slate-700/90 bg-[#0f1623] hover:border-slate-500"
       }`}
     >
       {isRootCause && (
@@ -79,39 +90,37 @@ function CausalServiceNode({ data }: NodeProps<CausalFlowNode>) {
       <Handle
         type="target"
         position={Position.Left}
-        className="!h-2.5 !w-2.5 !bg-slate-400 !border-slate-900"
+        className="!h-2.5 !w-2.5 !bg-slate-400 !border-[#090d16]"
       />
 
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <div
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
-              isRootCause
-                ? "bg-rose-500/20 border-rose-400/50 text-rose-300"
-                : "bg-slate-800 border-slate-700 text-cyan-300"
-            }`}
-          >
-            {isRootCause ? <AlertOctagon className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
+      <div className="flex items-start gap-2.5">
+        <div
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+            isRootCause
+              ? "bg-rose-500/20 border-rose-400/50 text-rose-300"
+              : "bg-slate-800/90 border-slate-700 text-cyan-300"
+          }`}
+        >
+          {isRootCause ? <AlertOctagon className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] font-mono uppercase tracking-wide text-slate-300 truncate">
+            {causalNode.service} · {causalNode.kind}
           </div>
-          <div className="min-w-0">
-            <div className="text-[11px] font-mono uppercase tracking-wide text-slate-300 truncate">
-              {causalNode.service} · {causalNode.kind}
-            </div>
-            <div className="text-xs font-semibold text-slate-100 leading-snug line-clamp-2">
-              {causalNode.label}
-            </div>
+          <div className="mt-0.5 text-xs font-semibold text-slate-100 leading-snug line-clamp-2">
+            {causalNode.label}
           </div>
         </div>
       </div>
 
-      <div className="mt-2.5 flex items-center justify-between gap-2 text-[10px]">
-        <span className={`rounded border px-1.5 py-0.5 font-bold uppercase ${roleBadgeStyle}`}>
+      <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
+        <span className={`rounded-md border px-2 py-0.5 font-bold uppercase ${roleBadgeStyle}`}>
           {causalNode.role.replace("_", " ")}
         </span>
-        <div className="flex items-center gap-2 font-mono text-slate-300">
+        <div className="flex items-center gap-2 font-mono text-slate-200">
           <span>{Math.round(causalNode.confidence * 100)}%</span>
-          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300 border border-slate-700">
-            {causalNode.citationIds.length} cit
+          <span className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-slate-200">
+            {causalNode.citationIds.length} citas
           </span>
         </div>
       </div>
@@ -119,19 +128,67 @@ function CausalServiceNode({ data }: NodeProps<CausalFlowNode>) {
       <Handle
         type="source"
         position={Position.Right}
-        className="!h-2.5 !w-2.5 !bg-slate-400 !border-slate-900"
+        className="!h-2.5 !w-2.5 !bg-slate-400 !border-[#090d16]"
       />
     </div>
   );
 }
 
-const nodeTypes = { causalService: CausalServiceNode };
+function CausalEdgeComponent({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  style,
+  markerEnd,
+  data,
+}: EdgeProps<CausalFlowEdge>) {
+  const [edgePath, labelX, labelY] = getSmoothStepPath({
+    sourceX,
+    sourceY,
+    sourcePosition,
+    targetX,
+    targetY,
+    targetPosition,
+    borderRadius: 12,
+  });
 
-/** maxZoom keeps small graphs (the 2-node abstention case) from being blown up past the canvas. */
-const FIT_VIEW_OPTIONS = { padding: 0.25, maxZoom: 1.15 };
+  return (
+    <>
+      <BaseEdge id={id} path={edgePath} style={style} markerEnd={markerEnd} />
+      {data?.edgeLabel && (
+        <EdgeLabelRenderer>
+          <div
+            style={{
+              position: "absolute",
+              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+            }}
+            title={data.edgeLabel}
+            className={`pointer-events-none max-w-[126px] whitespace-normal text-center leading-tight rounded-md border px-2 py-1 text-[11px] font-mono shadow-lg ${
+              data.isRootSource
+                ? "border-rose-500/50 bg-[#0b101b] text-rose-200"
+                : "border-slate-700 bg-[#0b101b] text-slate-200"
+            }`}
+          >
+            {data.edgeLabel}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+}
+
+const nodeTypes = { causalService: CausalServiceNode };
+const edgeTypes = { causalEdge: CausalEdgeComponent };
+
+const FIT_VIEW_OPTIONS = { padding: 0.14, minZoom: 0.65, maxZoom: 1.2 };
 
 interface CausalGraphCanvasProps {
   incidentId: string;
+  status: IncidentStatus;
   causalGraph: CausalGraph;
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string) => void;
@@ -139,6 +196,7 @@ interface CausalGraphCanvasProps {
 
 export function CausalGraphCanvas({
   incidentId,
+  status,
   causalGraph,
   selectedNodeId,
   onSelectNode,
@@ -148,14 +206,13 @@ export function CausalGraphCanvas({
   const nodes: CausalFlowNode[] = useMemo(
     () =>
       causalGraph.nodes.map((cn) => {
-        const pos = positions.get(cn.id) ?? { id: cn.id, x: 40, y: 40 };
+        const pos = positions.get(cn.id) ?? { id: cn.id, x: 32, y: 36 };
         return {
           id: cn.id,
           type: "causalService",
           position: { x: pos.x, y: pos.y },
-          // The MiniMap draws nothing without dimensions; the rendered size is measured from the DOM.
-          initialWidth: 250,
-          initialHeight: 100,
+          initialWidth: 228,
+          initialHeight: 112,
           selected: cn.id === selectedNodeId,
           data: {
             causalNode: cn,
@@ -168,49 +225,47 @@ export function CausalGraphCanvas({
     [causalGraph.nodes, causalGraph.rootCauseNodeId, positions, selectedNodeId],
   );
 
-  const edges: Edge[] = useMemo(
+  const edges: CausalFlowEdge[] = useMemo(
     () =>
-      causalGraph.edges.map((ce) => ({
-        id: ce.id,
-        source: ce.source,
-        target: ce.target,
-        label: ce.label ? `${ce.label} (${Math.round(ce.confidence * 100)}%)` : undefined,
-        animated: ce.source === causalGraph.rootCauseNodeId,
-        style: {
-          stroke: ce.source === causalGraph.rootCauseNodeId ? "#f43f5e" : "#38bdf8",
-          strokeWidth: 2,
-        },
-        labelStyle: {
-          fill: "#f1f5f9",
-          fontSize: 11,
-          fontFamily: "ui-monospace, monospace",
-        },
-        labelBgStyle: {
-          fill: "#0f172a",
-          fillOpacity: 0.9,
-        },
-        labelBgPadding: [6, 3] as [number, number],
-        labelBgBorderRadius: 4,
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          color: ce.source === causalGraph.rootCauseNodeId ? "#f43f5e" : "#38bdf8",
-        },
-      })),
+      causalGraph.edges.map((ce) => {
+        const isRootSource = ce.source === causalGraph.rootCauseNodeId;
+        return {
+          id: ce.id,
+          type: "causalEdge",
+          source: ce.source,
+          target: ce.target,
+          animated: isRootSource,
+          data: {
+            edgeLabel: ce.label ? `${ce.label} (${Math.round(ce.confidence * 100)}%)` : undefined,
+            isRootSource,
+          },
+          style: {
+            stroke: isRootSource ? "#f43f5e" : "#38bdf8",
+            strokeWidth: 2,
+          },
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            color: isRootSource ? "#f43f5e" : "#38bdf8",
+          },
+        };
+      }),
     [causalGraph.edges, causalGraph.rootCauseNodeId],
   );
 
+  const noCausalLinks = edges.length === 0 || status === "INSUFFICIENT_EVIDENCE";
+
   return (
-    <div className="flex flex-col rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden h-[460px] lg:h-[600px]">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950/70 px-3.5 py-2.5">
+    <div className="flex flex-col rounded-2xl border border-slate-800/90 bg-[#0f1623]/90 overflow-hidden h-[480px] lg:h-[620px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0b101b] px-4 py-3">
         <div>
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-            Interactive Causal Graph
+            Grafo Causal Interactivo
           </h2>
-          <p className="text-[11px] text-slate-300">
-            Click any node to inspect verbatim log lines, matched postmortems &amp; CLI runbooks
+          <p className="text-xs text-slate-400">
+            Haz clic en cualquier nodo para inspeccionar logs literales, postmortems y runbooks CLI
           </p>
         </div>
-        <div className="flex items-center gap-3 text-[11px]">
+        <div className="flex items-center gap-3 text-xs">
           <span className="inline-flex items-center gap-1.5 text-rose-300">
             <span className="h-2.5 w-2.5 rounded-full bg-rose-500 animate-pulse" />
             Root Cause
@@ -226,18 +281,27 @@ export function CausalGraphCanvas({
         </div>
       </div>
 
-      <div className="flex-1 bg-slate-950">
+      <div className="relative flex-1 bg-[#090d16]">
+        {noCausalLinks && (
+          <div className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2">
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/45 bg-[#1a150b]/95 px-3.5 py-1.5 text-xs font-medium text-amber-200 shadow-lg">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+              <span>Sin vínculo causal verificado — evidencia insuficiente</span>
+            </div>
+          </div>
+        )}
+
         {nodes.length === 0 ? (
-          <div className="flex h-full items-center justify-center p-6 text-sm text-slate-400">
-            No causal graph nodes were emitted for this incident.
+          <div className="flex h-full items-center justify-center p-6 text-center text-sm text-slate-300">
+            No se emitieron nodos causales para este incidente.
           </div>
         ) : (
           <ReactFlow
-            // A new incident remounts the flow, so fitView runs again once its nodes are measured.
             key={incidentId}
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
             onNodeClick={(_event, node) => onSelectNode(node.id)}
             fitView
             fitViewOptions={FIT_VIEW_OPTIONS}
@@ -245,20 +309,8 @@ export function CausalGraphCanvas({
             nodesConnectable={false}
             proOptions={{ hideAttribution: true }}
           >
-            <Background color="#1e293b" gap={20} size={1} />
+            <Background color="#1e293b" gap={22} size={1} />
             <Controls showInteractive={false} fitViewOptions={FIT_VIEW_OPTIONS} />
-            <MiniMap
-              // Small so it does not cover nodes; hidden on phones, where it always would.
-              style={{ width: 120, height: 80 }}
-              className="!hidden sm:!block"
-              nodeColor={(n) => {
-                const d = n.data as CausalNodeData | undefined;
-                if (d?.isRootCause) return "#f43f5e";
-                if (d?.causalNode.role === "PROPAGATION") return "#f59e0b";
-                return "#38bdf8";
-              }}
-              maskColor="rgba(2, 6, 23, 0.75)"
-            />
           </ReactFlow>
         )}
       </div>
