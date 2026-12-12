@@ -35,6 +35,7 @@ import {
   VisionArtifactSchema,
   visionKey,
 } from "./artifacts";
+import { isBlockedCommand } from "./command-policy";
 import { loadInput } from "./input";
 import { extractJsonObject } from "./json";
 
@@ -221,7 +222,7 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
     }
   }
 
-  // 4. Runbook: only safe single AWS CLI commands backed by verified citations.
+  // 4. Runbook: only single, non-destructive AWS CLI commands backed by verified citations.
   const steps: RunbookStep[] = [];
   const draftRunbook = asRecord(draft.runbook);
   for (const item of abstain ? [] : asArray(draftRunbook.steps)) {
@@ -236,8 +237,14 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
       continue;
     }
     const step = RunbookStepSchema.safeParse({ ...parsed.data, order: steps.length + 1, verified: true, citationIds });
-    if (step.success && !SHELL_SYNTAX.test(step.data.command)) steps.push(step.data);
-    else reject(`${parsed.data.title}: ${parsed.data.command}`, "UNSAFE_COMMAND", "Not a single plain AWS CLI command.");
+    const claim = `${parsed.data.title}: ${parsed.data.command}`;
+    if (!step.success || SHELL_SYNTAX.test(step.data.command)) {
+      reject(claim, "UNSAFE_COMMAND", "Not a single plain AWS CLI command.");
+    } else if (isBlockedCommand(step.data.command)) {
+      reject(claim, "UNSAFE_COMMAND", "Destructive or arbitrary-execution AWS operation.");
+    } else {
+      steps.push(step.data);
+    }
   }
 
   // 5. parsedLogs: the cited lines with a little context, original line numbers intact.
