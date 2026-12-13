@@ -87,7 +87,7 @@ describe("polling", () => {
     const fetch = fakeApi(() => reply(403, {}));
     const { promise } = run();
     await vi.advanceTimersByTimeAsync(1_000);
-    await expect(promise).rejects.toThrow(/403/);
+    await expect(promise).rejects.toThrow(/HTTP 403/);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
