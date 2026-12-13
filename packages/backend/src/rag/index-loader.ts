@@ -2,22 +2,28 @@ import { getJson, type ObjectStore } from "../runtime/store";
 import { type SearchableIndex, toSearchable } from "./hybrid";
 import { RunbooksIndexSchema } from "./index-schema";
 
-const cache = new Map<string, Promise<SearchableIndex | undefined>>();
+const cache = new Map<string, { version: string; index: Promise<SearchableIndex | undefined> }>();
 
-/** Loaded once per warm Lambda container. A missing index resolves to `undefined` and is retried next time. */
-export function loadIndex(store: ObjectStore, key: string): Promise<SearchableIndex | undefined> {
-  let pending = cache.get(key);
-  if (!pending) {
-    pending = getJson(store, key).then((json) =>
+/**
+ * Parsed once per warm Lambda container and re-read when the object changes, so a new ingest is
+ * used at once. A missing index resolves to `undefined` and is looked for again next time.
+ */
+export async function loadIndex(store: ObjectStore, key: string): Promise<SearchableIndex | undefined> {
+  const version = await store.version(key);
+  if (version === undefined) return undefined;
+  let entry = cache.get(key);
+  if (entry?.version !== version) {
+    const index = getJson(store, key).then((json) =>
       json === undefined ? undefined : toSearchable(RunbooksIndexSchema.parse(json)),
     );
-    cache.set(key, pending);
-    pending.then(
-      (index) => index ?? cache.delete(key),
+    entry = { version, index };
+    cache.set(key, entry);
+    index.then(
+      (loaded) => loaded ?? cache.delete(key),
       () => cache.delete(key),
     );
   }
-  return pending;
+  return entry.index;
 }
 
 export const clearIndexCache = (): void => cache.clear();

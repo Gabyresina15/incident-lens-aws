@@ -95,6 +95,31 @@ describe("IncidentLensStack", () => {
     expect(JSON.stringify(withEmail)).toContain("alerts@example.com");
   });
 
+  it("alarms on failed or timed-out runs and publishes to the alerts topic", () => {
+    template.resourceCountIs("AWS::CloudWatch::Alarm", 1);
+    template.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      Threshold: 1,
+      TreatMissingData: "notBreaching",
+      AlarmActions: [{ Ref: Match.stringLikeRegexp("BudgetAlerts") }],
+    });
+    const metrics = JSON.stringify(Object.values(template.findResources("AWS::CloudWatch::Alarm"))[0]);
+    expect(metrics).toContain("ExecutionsFailed");
+    expect(metrics).toContain("ExecutionsTimedOut");
+    expect(JSON.stringify(template.findResources("AWS::SNS::TopicPolicy"))).toContain("cloudwatch.amazonaws.com");
+    template.resourceCountIs("AWS::SNS::Subscription", 0);
+    synth({ BUDGET_ALERT_EMAIL: "alerts@example.com" }).hasResourceProperties("AWS::SNS::Subscription", {
+      Protocol: "email",
+      Endpoint: "alerts@example.com",
+    });
+  });
+
+  it("records why a run failed and lets the API see the index version", () => {
+    const definition = JSON.stringify(template.findResources("AWS::StepFunctions::StateMachine"));
+    expect(definition).toContain("$.error.Error");
+    const policies = Object.entries(template.findResources("AWS::IAM::Policy")).filter(([id]) => id.startsWith("ApiRole"));
+    expect(JSON.stringify(policies)).toContain("runbooks-index.json");
+  });
+
   it("never grants Bedrock or S3 on every resource", () => {
     const statements = Object.values(template.findResources("AWS::IAM::Policy")).flatMap(
       (p) => p.Properties.PolicyDocument.Statement as { Action: string | string[]; Resource: unknown }[],

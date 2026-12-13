@@ -19,12 +19,13 @@ Ante un incidente en producción, un equipo SRE/DevOps tiene que cruzar logs, gr
 
 ## Qué hace IncidentLens
 
-- **Entrada multimodal:** logs y/o una captura de alarmas (PNG, JPEG o WEBP).
+- **Entrada multimodal:** logs y, opcionalmente, una captura de alarmas (PNG, JPEG o WEBP). La captura suma contexto; sin líneas de log no hay diagnóstico.
 - **Grafo causal interactivo:** cada nodo y arista conserva solo citas que aparecen **literalmente** en la línea de log o en el postmortem citado.
-- **Runbook acotado:** cada paso es un único comando `aws`, sin encadenado, pipes, redirecciones ni variables, y se descartan las operaciones de borrado y de ejecución arbitraria. Nada se ejecuta solo: se copia y lo revisa una persona.
+- **Runbook de solo lectura:** cada paso es un único comando `aws` de una lista de operaciones permitidas (`describe-*`, `get-*`, `list-*`, consultas de logs y pocas más). Cualquier otra cosa se descarta como `UNSAFE_COMMAND`. Nada se ejecuta solo: se copia y lo revisa una persona.
+- **Redacción antes del modelo:** claves, tokens, contraseñas y e-mails de formatos conocidos se reemplazan en los logs sin mover los números de línea.
 - **Abstención explícita:** si la evidencia no alcanza, responde `INSUFFICIENT_EVIDENCE` en lugar de adivinar.
 
-**Probarlo:** los botones *Demo Presets* muestran tres análisis pregrabados (`corpus/demos/`). Para un análisis real, elegí el modo **Live**, abrí **Logs & Screenshot Modal** y pegá tus logs. Usá solo datos de prueba.
+**Probarlo:** los tres botones de *Demos* (Checkout / DB 504, Auth / 429 Spike y Abstention Case) muestran ejemplos ilustrativos escritos a mano ([`corpus/demos/`](corpus/demos/)): no son corridas del modelo. Sus tiempos y tokens no son mediciones, y su runbook puede incluir un paso que modifica recursos, que un análisis real hoy descartaría. Para un análisis real, tocá **Analizar incidente en vivo**, pegá tus logs y confirmá con **Ejecutar análisis en vivo**. Usá solo datos de prueba.
 
 ## Arquitectura
 
@@ -47,7 +48,7 @@ flowchart TB
   end
 
   S3[("S3 Artifacts<br/>uploads/ · runs/ · runbooks-index.json")]
-  DDB[("DynamoDB on-demand<br/>estado · caché SHA-256 · cuota diaria")]
+  DDB[("DynamoDB on-demand<br/>estado · caché SHA-256 · cuotas diarias")]
   SM["Secrets Manager<br/>API key (solo con gemini)"]
 
   PORT{{"BedrockPort<br/>LLM_PROVIDER"}}
@@ -87,13 +88,14 @@ flowchart LR
   SF["Step Functions"] -->|"trazas"| XR
   SF -->|"logs de error"| CW
   B["AWS Budgets<br/>alertas USD 10 y USD 25"] --> SNS["SNS"]
+  SF -->|"ejecuciones fallidas"| AL["CloudWatch Alarm"] --> SNS
 ```
 
 ### 2. Pipeline de 4 etapas y guardia determinística
 
 ```mermaid
 flowchart TD
-  IN["Logs y/o captura"] --> V["1. Vision<br/>copia los logs y lee la captura;<br/>si la lectura falla, sigue solo con logs"]
+  IN["Logs (+ captura opcional)"] --> V["1. Vision<br/>redacta secretos, copia los logs y lee la captura;<br/>si la lectura falla, sigue solo con logs"]
   V --> R["2. Retrieve: RAG híbrido<br/>denso 512-dim + BM25, fusión RRF<br/>top 4 de 40 postmortems"]
   R --> D["3. Diagnose<br/>borrador: grafo causal, citas y runbook"]
   D --> Z
@@ -101,7 +103,7 @@ flowchart TD
   subgraph VERIFY["4. Verify: código determinístico, sin LLM"]
     Z["Validación Zod de cada cita, nodo, arista y paso"] --> Q["Cada cita debe ser substring literal de su fuente"]
     Q --> G["Se descartan nodos, aristas y pasos sin citas verificadas"]
-    G --> C["Filtro de comandos: un solo comando aws,<br/>sin encadenado, pipes, redirecciones ni variables,<br/>sin borrado ni ejecución arbitraria"]
+    G --> C["Runbook: un solo comando aws de la lista<br/>de solo lectura, sin encadenado, pipes,<br/>redirecciones ni variables"]
   end
 
   C --> X{"¿Evidencia suficiente<br/>para una causa raíz?"}
@@ -109,7 +111,7 @@ flowchart TD
   X -->|"no"| NO["INSUFFICIENT_EVIDENCE<br/>rootCauseNodeId: null, runbook: null"]
 ```
 
-`Verify` se abstiene si el modelo no encontró causa raíz, si no hay logs ni captura legible, si la causa raíz no tiene citas verificadas (o ninguna de un log, cuando hay logs), si quedan menos de 2 citas verificadas o si la confianza es menor a 0,3. Código: [`packages/backend/src/pipeline/verify.ts`](packages/backend/src/pipeline/verify.ts).
+`Verify` se abstiene si el modelo no encontró causa raíz, si no hay logs ni captura legible, si la causa raíz no tiene al menos una cita verificada de un log (una captura o un postmortem viejo no alcanzan), si quedan menos de 2 citas verificadas o si la confianza es menor a 0,3. Una cita que es solo un timestamp o un nivel de log no cuenta. Si la respuesta del modelo se corta por el límite de tokens, el análisis termina como `FAILED` con ese motivo, no como falta de evidencia. Código: [`packages/backend/src/pipeline/verify.ts`](packages/backend/src/pipeline/verify.ts).
 
 ## Servicios AWS utilizados
 
@@ -122,13 +124,13 @@ Todos los recursos están en [`infra/lib/incident-lens-stack.ts`](infra/lib/inci
 | API Gateway HTTP API | `POST /uploads`, `POST /incidents`, `GET /incidents/{id}` | `HttpApi`, `DefaultStage` | 5 RPS (burst 5); CORS limitado al sitio (en modo website, también `localhost:5173`) |
 | Lambda (Node 22, ARM64) | `Api`, `Vision`, `Retrieve`, `Diagnose`, `Verify` | `*Function`, `*Role` | Un rol por función; concurrencia reservada 5 por defecto |
 | Step Functions Express | Orquesta las 4 etapas | `Pipeline` | Timeout de 5 min; reintentos ante throttling; `MarkFailed` si una etapa falla |
-| S3 (artefactos) | Uploads, resultados e índice RAG | `ArtifactsBucket` | Sin acceso público, TLS obligatorio; `uploads/` y `runs/` expiran a los 7 días; subidas de hasta 2 MB |
-| DynamoDB | Estado, caché por SHA-256 y contador diario | `Table` | `PAY_PER_REQUEST`, TTL; `MAX_DAILY_LIVE_CALLS` (200 llamadas al modelo por día) y luego HTTP 429 |
+| S3 (artefactos) | Uploads, resultados e índice RAG | `ArtifactsBucket` | Sin acceso público, TLS obligatorio; `uploads/` y `runs/` expiran a los 7 días; subidas de hasta 2 MB, con tope de 50 por día (`MAX_DAILY_UPLOADS`) |
+| DynamoDB | Estado, caché por SHA-256 y contadores diarios | `Table` | `PAY_PER_REQUEST`, TTL, lecturas consistentes; `MAX_DAILY_LIVE_CALLS` (200 llamadas al modelo por día) y `MAX_DAILY_UPLOADS` (50 subidas), luego HTTP 429 |
 | Secrets Manager | API key de Gemini (solo con `gemini`) | `secretsmanager:GetSecretValue` | Solo `Vision`, `Retrieve` y `Diagnose`, solo ese secreto; CloudFormation no guarda su valor |
 | Amazon Bedrock | Inferencia y embeddings por defecto | `bedrock-policy.ts` | `bedrock:InvokeModel` acotado a cada modelo configurado |
-| CloudWatch | Métricas EMF, logs y dashboard | `Dashboard`, `*Logs` | Logs con retención de 1 semana |
+| CloudWatch | Métricas EMF, logs, dashboard y alarma | `Dashboard`, `PipelineFailures`, `*Logs` | Alarma a SNS ante una ejecución fallida o vencida; logs con retención de 1 semana |
 | X-Ray | Trazas de Lambda, Step Functions y subsegmentos propios | `tracing: ACTIVE`, `tracingEnabled` | Sin datos de ejecución en los logs de Step Functions |
-| Budgets + SNS | Alertas de gasto de la cuenta | `MonthlyBudget`, `BudgetAlerts` | Avisa a los USD 10 y 25 reales (no frena el gasto); email con `BUDGET_ALERT_EMAIL` |
+| Budgets + SNS | Alertas de gasto y de fallos | `MonthlyBudget`, `BudgetAlerts` | Avisa a los USD 10 y 25 reales (no frena el gasto); con `BUDGET_ALERT_EMAIL` llegan por email |
 
 ### Diseño Port/Adapter y CloudFront opcional
 
@@ -140,11 +142,15 @@ Todos los recursos están en [`infra/lib/incident-lens-stack.ts`](infra/lib/inci
 
 ### Evaluación del pipeline con modelo real (30 casos, corrida local)
 
-Fuente: [`evals/report.live.md`](evals/report.live.md). El pipeline corre en la máquina local, con almacenamiento en memoria; solo el modelo (`gemini-3.5-flash-lite` + `gemini-embedding-2`) es real. Los casos son sintéticos y la recuperación se mide contra un corpus de muestra de **12** postmortems (`packages/backend/fixtures/corpus/`), no contra los 40 del despliegue.
+Fuente: [`evals/report.live.md`](evals/report.live.md). El pipeline corre en la máquina local, con almacenamiento en memoria; solo el modelo (`gemini-3.5-flash-lite` + `gemini-embedding-2`) es real. Los casos son sintéticos.
+
+- **Alcance de la recuperación:** la evaluación elige los 4 mejores entre **12** postmortems de muestra (`packages/backend/fixtures/corpus/`). El despliegue elige 4 entre **40**, así que Recall@4 y MRR no se pueden trasladar a producción.
+- **Root Cause Accuracy:** proporción de los casos que debían diagnosticarse en los que la respuesta es `DIAGNOSED` y el **servicio** del nodo causa raíz coincide con el esperado. No evalúa la explicación, el grafo ni el runbook.
+- **Versión medida:** la corrida es anterior a los cambios de verificación, prompt y redacción actuales. Falta repetirla (`npm run eval`).
 
 | Métrica | Valor | Base |
 | --- | --- | --- |
-| Recall@4 | 1.000 | casos con postmortem relevante |
+| Recall@4 (4 de 12) | 1.000 | casos con postmortem relevante |
 | MRR | 1.000 | casos con postmortem relevante |
 | Root Cause Accuracy | 91,3% | casos que debían diagnosticarse |
 | Citation Precision | 100% | citas del resultado final |
@@ -158,7 +164,7 @@ Fuente: [`evals/report.live.md`](evals/report.live.md). El pipeline corre en la 
 
 ### Ejecuciones en vivo contra la API en `us-east-2`
 
-Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor; no se reproducen desde el repositorio.
+Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor con una versión anterior del pipeline; no se reproducen desde el repositorio.
 
 | | Incidente #1: Checkout / PaymentsDB 504 | Incidente #2: logs insuficientes o ambiguos |
 | --- | --- | --- |
@@ -173,10 +179,11 @@ Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor; no se repr
 
 ## Limitaciones conocidas
 
-- **La API no tiene autenticación.** El throttling y el tope diario acotan el costo, no el acceso.
+- **La API no tiene autenticación.** El throttling y los topes diarios acotan el costo, no el acceso: cualquiera puede agotar el cupo del día.
 - **Una cita literal no prueba causalidad:** `Verify` comprueba que el texto citado existe, no que sustente la conclusión.
-- **El filtro de comandos es una lista de bloqueo, no una garantía:** descarta borrados (`delete-*`, `terminate-*`, `s3 rm`, etc.) y ejecución arbitraria (`ssm send-command`, `execute-statement`, etc.), pero deja pasar mitigaciones que modifican recursos (`disable-rule`, `put-function-concurrency`, `reboot-*`, `stop-*`) y cambios de permisos o configuración. La marca *Read-Only* / *Mutating* la declara el modelo. Revisá cada comando antes de ejecutarlo. Reglas: [`command-policy.ts`](packages/backend/src/pipeline/command-policy.ts).
-- Con `gemini`, los logs y capturas salen de AWS hacia Google. No envíes datos sensibles.
+- **Solo lectura no es inocuo:** un `get-*` puede mostrar configuración o datos sensibles (por ejemplo, variables de entorno de una Lambda). La lista rechaza las operaciones conocidas que entregan credenciales o secretos, pero conviene revisar cada comando. No admite `kubectl`: el contrato solo acepta comandos `aws`. Reglas: [`command-policy.ts`](packages/backend/src/pipeline/command-policy.ts).
+- **La redacción reconoce formatos conocidos, no todo secreto,** y no puede tapar lo que se ve en una captura. El texto original queda en S3 hasta 7 días.
+- Con `gemini`, los logs (ya redactados) y las capturas (sin redactar) salen de AWS hacia Google. No envíes datos sensibles.
 - En modo S3 website, el sitio va por HTTP sin cifrar.
 - La evaluación no mide la lectura de capturas: sus dos casos con imagen usan un PNG en blanco.
 - Los resultados expiran a los 7 días.
@@ -189,7 +196,7 @@ Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor; no se repr
 │   ├── backend/     # 5 handlers Lambda, pipeline, RAG, adaptadores LLM
 │   └── frontend/    # SPA React + Vite + React Flow
 ├── infra/           # Stack AWS CDK v2
-├── corpus/          # 40 postmortems sintéticos y 3 demos
+├── corpus/          # 40 postmortems sintéticos y 3 demos ilustrativas
 ├── evals/           # 30 casos, métricas y reportes
 └── fixtures/        # IncidentResult de ejemplo
 ```
@@ -270,3 +277,7 @@ Detalles del pipeline y la ingesta: [`packages/backend/README.md`](packages/back
 ### Métricas EMF en CloudWatch
 
 ![Dashboard de métricas EMF](docs/screenshots/cloudwatch-emf.png)
+
+## Licencia
+
+[MIT](LICENSE)

@@ -32,7 +32,8 @@ export class DynamoTable implements Table {
   get(pk: string): Promise<Item | undefined> {
     return traced("DynamoDB.GetItem", async () => {
       const { Item } = await this.client.send(
-        new GetCommand({ TableName: this.tableName, Key: { [TABLE_PARTITION_KEY]: pk } }),
+        // The frontend polls right after creating an incident, and the daily counters are compare-and-swap.
+        new GetCommand({ TableName: this.tableName, Key: { [TABLE_PARTITION_KEY]: pk }, ConsistentRead: true }),
       );
       return Item as Item | undefined;
     });

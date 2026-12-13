@@ -18,6 +18,7 @@ import { CfnBudget } from "aws-cdk-lib/aws-budgets";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as cloudwatchActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
@@ -25,6 +26,7 @@ import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as sns from "aws-cdk-lib/aws-sns";
+import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import * as sfn from "aws-cdk-lib/aws-stepfunctions";
 import * as tasks from "aws-cdk-lib/aws-stepfunctions-tasks";
 import type { Construct } from "constructs";
@@ -222,9 +224,13 @@ export class IncidentLensStack extends Stack {
           sfn.JsonPath.format("INCIDENT#{}", sfn.JsonPath.stringAt("$.incidentId")),
         ),
       },
-      updateExpression: "SET #s = :failed",
-      expressionAttributeNames: { "#s": "state" },
-      expressionAttributeValues: { ":failed": tasks.DynamoAttributeValue.fromString("FAILED") },
+      updateExpression: "SET #s = :failed, #e = :error",
+      expressionAttributeNames: { "#s": "state", "#e": "error" },
+      expressionAttributeValues: {
+        ":failed": tasks.DynamoAttributeValue.fromString("FAILED"),
+        // The error name only (never the cause), so the API can explain a truncated answer.
+        ":error": tasks.DynamoAttributeValue.fromString(sfn.JsonPath.stringAt("$.error.Error")),
+      },
     }).next(new sfn.Fail(this, "PipelineFailed"));
 
     const step = (name: string, fn: lambda.IFunction) => {
@@ -269,6 +275,8 @@ export class IncidentLensStack extends Stack {
       allowObjects(api, "s3:GetObject", keys);
       allowObjects(api, "s3:PutObject", keys);
     }
+    // HeadObject only: the index version is part of the result cache key.
+    allowObjects(api, "s3:GetObject", RUNBOOKS_INDEX_KEY);
     table.grant(api, "dynamodb:GetItem", "dynamodb:PutItem");
     stateMachine.grantStartExecution(api);
 
@@ -315,7 +323,7 @@ export class IncidentLensStack extends Stack {
       ],
     });
 
-    // ---------- Cost alerts (account-wide) ----------
+    // ---------- Alerts (failed runs, and account-wide cost) ----------
     const alerts = new sns.Topic(this, "BudgetAlerts", { enforceSSL: true });
     alerts.addToResourcePolicy(
       new iam.PolicyStatement({
@@ -325,6 +333,30 @@ export class IncidentLensStack extends Stack {
         conditions: { StringEquals: { "aws:SourceAccount": this.account } },
       }),
     );
+    if (budgetAlertEmail) alerts.addSubscription(new subscriptions.EmailSubscription(budgetAlertEmail));
+
+    alerts.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.ServicePrincipal("cloudwatch.amazonaws.com")],
+        actions: ["sns:Publish"],
+        resources: [alerts.topicArn],
+        conditions: { StringEquals: { "aws:SourceAccount": this.account } },
+      }),
+    );
+    const period = Duration.minutes(5);
+    new cloudwatch.Alarm(this, "PipelineFailures", {
+      alarmDescription: "An IncidentLens analysis failed or timed out",
+      metric: new cloudwatch.MathExpression({
+        expression: "FILL(failed, 0) + FILL(timedOut, 0)",
+        usingMetrics: { failed: stateMachine.metricFailed({ period }), timedOut: stateMachine.metricTimedOut({ period }) },
+        period,
+      }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    }).addAlarmAction(new cloudwatchActions.SnsAction(alerts));
+
     const subscribers = [
       { subscriptionType: "SNS", address: alerts.topicArn },
       ...(budgetAlertEmail ? [{ subscriptionType: "EMAIL", address: budgetAlertEmail }] : []),

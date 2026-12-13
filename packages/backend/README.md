@@ -18,12 +18,13 @@ it reads the 40 postmortems in `corpus/`; `fixtures/corpus/` (12 samples) is wha
 
 | Handler | Does | Writes to `runs/<incidentId>/` |
 | --- | --- | --- |
-| `vision` | Copies the log bundle; reads the screenshot with Converse. Falls back to log-only. | `logs.txt`, `vision.json` |
+| `vision` | Redacts and copies the log bundle; reads the screenshot with Converse. Falls back to log-only. | `logs.txt`, `vision.json` |
 | `retrieve` | Parses and deduplicates logs (1-based line numbers, SHA-256); dense + BM25 fused with RRF, top 4. | `retrieval.json` |
-| `diagnose` | Converse: causal graph, citations, runbook. | `diagnosis.json` |
+| `diagnose` | Converse: causal graph, citations, runbook. Fails if the answer hits `DIAGNOSE_MAX_TOKENS` (4096). | `diagnosis.json` |
 | `verify` | Drops every citation whose quote is not verbatim in its source and everything that depended on it; abstains with `INSUFFICIENT_EVIDENCE` below the evidence threshold. | `result.json` |
 
-Environment variables are listed in `.env.example`. `BEDROCK_MOCK=1` runs every handler with the deterministic mock.
+Runbook steps must be on the read-only allow list in `src/pipeline/command-policy.ts`. Results are cached by evidence,
+models, prompts, verification rules and runbook index. Environment variables are listed in `.env.example`. `BEDROCK_MOCK=1` runs every handler with the deterministic mock.
 
 ## Evals
 

@@ -172,7 +172,54 @@ describe("daily cap", () => {
   });
 });
 
+describe("upload cap", () => {
+  const body = { fileName: "app.log", contentType: "text/plain" };
+
+  it("returns 429 once MAX_DAILY_UPLOADS URLs were issued, without touching the model cap", async () => {
+    vi.stubEnv("MAX_DAILY_UPLOADS", "2");
+    const deps = makeDeps();
+    for (let i = 0; i < 2; i++) expect((await request(deps, "POST /uploads", body)).status).toBe(201);
+    const res = await request(deps, "POST /uploads", body);
+    expect(res.status).toBe(429);
+    expect(res.headers["retry-after"]).toBeDefined();
+    expect((await request(deps, "POST /incidents", { title: "t", logs: LOGS })).status).toBe(202);
+    deps.clock.now += 24 * 60 * 60 * 1000;
+    expect((await request(deps, "POST /uploads", body)).status).toBe(201);
+  });
+
+  it("does not count rejected requests", async () => {
+    vi.stubEnv("MAX_DAILY_UPLOADS", "1");
+    const deps = makeDeps();
+    expect((await request(deps, "POST /uploads", { fileName: "x", contentType: "text/html" })).status).toBe(400);
+    expect((await request(deps, "POST /uploads", body)).status).toBe(201);
+  });
+});
+
+describe("result cache and the runbook index", () => {
+  it("misses the cache after the index changes", async () => {
+    const deps = makeDeps();
+    await seedIndex(deps);
+    const input = { title: "Checkout requests timing out", logs: LOGS };
+    await request(deps, "POST /incidents", input);
+    await runPipeline(deps, deps.executions[0]!);
+    expect((await request(deps, "POST /incidents", input)).body.cacheHit).toBe(true);
+    await deps.store.put("runbooks-index.json", JSON.stringify({ changed: true }));
+    expect((await request(deps, "POST /incidents", input)).body.cacheHit).toBe(false);
+  });
+});
+
 describe("GET /incidents/{id}", () => {
+  it("says why when the model's answer was truncated", async () => {
+    const deps = makeDeps();
+    const { incidentId } = CreateIncidentResponseSchema.parse(
+      (await request(deps, "POST /incidents", { title: "t", logs: LOGS })).body,
+    );
+    const item = (await deps.table.get(incidentPk(incidentId)))!;
+    await deps.table.put({ ...item, state: "FAILED", error: "ModelOutputTruncatedError" });
+    const res = GetIncidentResponseSchema.parse((await request(deps, "GET /incidents/{id}", undefined, incidentId)).body);
+    expect(res).toMatchObject({ state: "FAILED", error: expect.stringContaining("cut off") });
+  });
+
   it("reports PROCESSING, then the verified result", async () => {
     const deps = makeDeps();
     await seedIndex(deps);

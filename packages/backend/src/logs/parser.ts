@@ -138,8 +138,15 @@ export const sha256Hex = (data: string | Uint8Array): string => createHash("sha2
 /** The original log split into lines; index i holds line i + 1. */
 export const splitLines = (raw: string): string[] => raw.split(/\r?\n/);
 
+/** HTTP statuses and exit codes: the numbers that change what a line means. */
+const STATUS_CODE =
+  /(?:\b[a-z_]*status(?:[_ ]?code)?|\b[a-z_]*code|\bresponse|\bexit(?:ed with)?|\breturned|\bHTTP(?:\/\d(?:\.\d)?)?)["']?(?:\s*[:=]\s*|\s+)["']?(\d{1,3})(?!\d)|\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+\s+(?:HTTP\/\d(?:\.\d)?["']?\s+)?(\d{3})(?!\d)/gi;
+
+const statusCodes = (raw: string): string[] => [...raw.matchAll(STATUS_CODE)].map((m) => m[1] ?? m[2]!);
+
+// Read from the raw line: in JSON logs the status is often a field outside the message.
 const dedupKey = (line: ParsedLogLine) =>
-  `${line.service ?? ""}|${line.level}|${line.message.replace(/\d+/g, "#")}`;
+  `${line.service ?? ""}|${line.level}|${line.message.replace(/\d+/g, "#")}|${statusCodes(line.raw).join(",")}`;
 
 export function parseLogs(raw: string): ParsedLogBundle {
   const rawLines = splitLines(raw);
@@ -160,8 +167,13 @@ export function parseLogs(raw: string): ParsedLogBundle {
 const SEVERITY: Partial<Record<Level, number>> = { FATAL: 3, ERROR: 2, WARN: 1 };
 const SUSPICIOUS = /error|exception|timeout|timed out|fail|denied|refused|unavailable|panic/i;
 
-const severity = (line: ParsedLogLine): number =>
-  SEVERITY[line.level] ?? (line.level === "UNKNOWN" && SUSPICIOUS.test(line.message) ? 1 : 0);
+function severity(line: ParsedLogLine): number {
+  const byLevel = SEVERITY[line.level];
+  if (byLevel !== undefined) return byLevel;
+  // Access logs often report failures at INFO.
+  if (statusCodes(line.raw).some((code) => /^(429|5\d\d)$/.test(code))) return 1;
+  return line.level === "UNKNOWN" && SUSPICIOUS.test(line.message) ? 1 : 0;
+}
 
 /**
  * The lines worth showing the model: the most severe distinct lines plus one line of context

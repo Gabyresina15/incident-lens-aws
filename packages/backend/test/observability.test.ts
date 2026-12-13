@@ -1,5 +1,5 @@
 import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
-import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { type DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import type { S3Client } from "@aws-sdk/client-s3";
 import { EMBED_DIMENSIONS, METRIC_UNITS } from "@incidentlens/contracts";
@@ -123,12 +123,18 @@ describe("X-Ray", () => {
           if (command.input.Key === "missing") throw Object.assign(new Error("nope"), { name: "NoSuchKey" });
           return { Body: { transformToByteArray: async () => Uint8Array.from([104, 105]) } };
         }
+        if (command instanceof HeadObjectCommand) {
+          if (command.input.Key === "missing") throw Object.assign(new Error("nope"), { $metadata: { httpStatusCode: 403 } });
+          return { ETag: '"abc"' };
+        }
         return {};
       },
     } as unknown as S3Client);
     await store.put("runs/x/a.json", "{}", "application/json");
     expect(await store.get("runs/x/a.json")).toEqual(Uint8Array.from([104, 105]));
     expect(await store.get("missing")).toBeUndefined();
+    expect(await store.version("runs/x/a.json")).toBe('"abc"');
+    expect(await store.version("missing")).toBeUndefined();
     expect((s3Commands[0] as PutObjectCommand).input).toMatchObject({ Bucket: "bucket", Key: "runs/x/a.json", ContentType: "application/json" });
 
     const dynamoCommands: Array<GetCommand | PutCommand | UpdateCommand> = [];
@@ -143,6 +149,7 @@ describe("X-Ray", () => {
       },
     } as unknown as DynamoDBDocumentClient);
     expect(await table.get("A")).toEqual({ pk: "A", count: 3 });
+    expect((dynamoCommands[0] as GetCommand).input.ConsistentRead).toBe(true);
     expect(await table.put({ pk: "A", count: 4 }, { attribute: "count", expected: 3 })).toBe(true);
     expect(await table.put({ pk: "A", count: 4 }, { attribute: "count", expected: 99 })).toBe(false);
     expect(await table.put({ pk: "B", count: 1 }, { attribute: "count", expected: undefined })).toBe(true);
@@ -165,12 +172,14 @@ describe("X-Ray", () => {
       "S3.PutObject",
       "S3.GetObject",
       "S3.GetObject",
+      "S3.HeadObject",
+      "S3.HeadObject",
       "DynamoDB.GetItem",
       "DynamoDB.PutItem",
       "DynamoDB.PutItem",
       "DynamoDB.PutItem",
       "DynamoDB.UpdateItem",
     ]);
-    expect(events.filter((e) => e.startsWith("close"))).toHaveLength(10);
+    expect(events.filter((e) => e.startsWith("close"))).toHaveLength(12);
   });
 });
