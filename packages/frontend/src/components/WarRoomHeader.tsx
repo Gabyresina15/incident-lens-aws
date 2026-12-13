@@ -47,12 +47,12 @@ export function WarRoomHeader({
         <div className="flex flex-wrap items-center gap-2.5">
           {/* 3 Demo Presets Selector */}
           <nav
-            aria-label="Casos demo preconfigurados"
+            aria-label="Demos: ejemplos ilustrativos"
             className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-[#0f1623] p-1"
           >
             <span className="hidden sm:inline-flex items-center gap-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-              Demos
+              Ejemplo ilustrativo
             </span>
             {DEMO_PRESETS.map((preset) => {
               const active = mode === "demo" && activePresetId === preset.id;
@@ -62,7 +62,7 @@ export function WarRoomHeader({
                   key={preset.id}
                   type="button"
                   onClick={() => onSelectPreset(preset)}
-                  title={preset.description}
+                  title={`Ejemplo ilustrativo (no es una ejecución en vivo): ${preset.description}`}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                     active
                       ? isAbstention
@@ -82,8 +82,8 @@ export function WarRoomHeader({
           <span
             title={
               mode === "live"
-                ? `Mostrando análisis ejecutado contra API Live (${apiBaseUrl})`
-                : "Mostrando caso local sin llamadas de red"
+                ? `Análisis contra la API Live (${apiBaseUrl})`
+                : "Ejemplo ilustrativo escrito a mano, sin llamadas de red"
             }
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
               isLiveRunning

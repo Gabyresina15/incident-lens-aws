@@ -30,11 +30,8 @@ interface InputBarModalProps {
     logFile?: File;
     screenshotFile?: File;
   }) => void;
-  onSimulateDemoUpload: (payload: {
-    title: string;
-    screenshotPreviewUrl?: string;
-    matchingPreset: DemoBundle;
-  }) => void;
+  /** Without a live API nothing is analysed: an example is shown, untouched by what was typed. */
+  onShowExample: (bundle: DemoBundle) => void;
 }
 
 export function InputBarModal({
@@ -43,10 +40,10 @@ export function InputBarModal({
   prefill,
   onCloseModal,
   onSubmitLive,
-  onSimulateDemoUpload,
+  onShowExample,
 }: InputBarModalProps) {
-  const [title, setTitle] = useState("Checkout 504 latency spike");
-  const [service, setService] = useState("CheckoutLambda");
+  const [title, setTitle] = useState("");
+  const [service, setService] = useState("");
   const [description, setDescription] = useState("");
   const [inlineLogs, setInlineLogs] = useState("");
   const [logFile, setLogFile] = useState<File | undefined>(undefined);
@@ -60,10 +57,11 @@ export function InputBarModal({
   const maxMb = Math.round(MAX_UPLOAD_BYTES / 1024 / 1024);
 
   useEffect(() => {
-    if (!prefill) return;
-    setTitle(prefill.title);
-    setService(prefill.service);
-    setInlineLogs(prefill.inlineLogs);
+    // No prefill means a fresh form.
+    setTitle(prefill?.title ?? "");
+    setService(prefill?.service ?? "");
+    setInlineLogs(prefill?.inlineLogs ?? "");
+    setDescription("");
     setLogFile(undefined);
     setScreenshotFile(undefined);
     setScreenshotPreview(undefined);
@@ -85,6 +83,8 @@ export function InputBarModal({
   }, [modalOpen, onCloseModal, prefill]);
 
   if (!modalOpen) return null;
+
+  const hasLogs = Boolean(inlineLogs.trim()) || Boolean(logFile && logFile.size > 0);
 
   const handleFilePick = (file: File | undefined, kind: "log" | "screenshot") => {
     setFormError(null);
@@ -116,8 +116,8 @@ export function InputBarModal({
       setFormError("El título del incidente es obligatorio.");
       return;
     }
-    if (!logFile && !screenshotFile && !inlineLogs.trim()) {
-      setFormError("Adjunta al menos un screenshot, un archivo de logs o pega líneas de log.");
+    if (!hasLogs) {
+      setFormError("Pegá o subí al menos una línea de log.");
       return;
     }
 
@@ -141,11 +141,7 @@ export function InputBarModal({
         : lower.includes("502") || lower.includes("truncat") || lower.includes("insufficient")
           ? DEMO_PRESETS[2]!
           : DEMO_PRESETS[0]!;
-    onSimulateDemoUpload({
-      title: title.trim(),
-      screenshotPreviewUrl: screenshotPreview,
-      matchingPreset: matched,
-    });
+    onShowExample(matched);
     onCloseModal();
   };
 
@@ -167,12 +163,12 @@ export function InputBarModal({
             <h2 id="upload-modal-title" className="text-base font-bold text-slate-100">
               {hasLiveApi
                 ? "Analizar incidente en vivo (Pipeline AWS)"
-                : "Simular análisis de incidente (Modo Demo local)"}
+                : "Ver un ejemplo ilustrativo (sin API configurada)"}
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
               {hasLiveApi
                 ? "Carga directa segura vía S3 Presigned URL → AWS Step Functions (us-east-2)"
-                : "Modo Demo local activo sin llamadas de red (configura VITE_API_BASE_URL para usar AWS Live)."}
+                : "Tus datos no se analizan: se muestra un ejemplo escrito a mano (configurá VITE_API_BASE_URL para usar AWS Live)."}
             </p>
           </div>
           <button
@@ -241,7 +237,7 @@ export function InputBarModal({
               >
                 <ImagePlus className="h-5 w-5 text-cyan-400 mb-1.5" />
                 <span className="text-xs font-medium text-slate-200 break-all">
-                  {screenshotFile ? screenshotFile.name : "Subir captura de alarma (PNG/JPEG/WEBP)"}
+                  {screenshotFile ? screenshotFile.name : "Subir captura de alarma (opcional, PNG/JPEG/WEBP)"}
                 </span>
                 <span className="text-[11px] text-slate-400 mt-0.5">Máx. {maxMb} MB</span>
               </label>
@@ -288,7 +284,7 @@ export function InputBarModal({
           <div>
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <label htmlFor="inc-inline-logs" className="text-xs font-semibold text-slate-200">
-                O pegar líneas de log inline (opcional)
+                Líneas de log * (pegalas acá o subí un archivo)
               </label>
               <button
                 type="button"
@@ -316,7 +312,10 @@ export function InputBarModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-800">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-slate-800">
+            <p id="inc-log-rule" className="mr-auto max-w-xs text-[11px] leading-snug text-slate-400">
+              El guardrail requiere al menos una línea de log verificable: la captura sola no alcanza.
+            </p>
             <button
               type="button"
               onClick={onCloseModal}
@@ -326,10 +325,12 @@ export function InputBarModal({
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300 transition cursor-pointer"
+              disabled={!hasLogs}
+              aria-describedby="inc-log-rule"
+              className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-cyan-400"
             >
               <UploadCloud className="h-4 w-4" />
-              {hasLiveApi ? "Ejecutar análisis en vivo" : "Analizar en modo Demo"}
+              {hasLiveApi ? "Ejecutar análisis en vivo" : "Ver ejemplo ilustrativo"}
             </button>
           </div>
         </form>

@@ -17,8 +17,9 @@ import { InputBarModal, type ModalPrefill } from "./components/InputBarModal";
 import { NodeInspector } from "./components/NodeInspector";
 import { PipelineStepper } from "./components/PipelineStepper";
 import { WarRoomHeader, type RuntimeMode } from "./components/WarRoomHeader";
-import { SAMPLE_FIXTURE_BUNDLE, type DemoBundle } from "./data/demos";
+import { DEMO_PRESETS, SAMPLE_FIXTURE_BUNDLE, type DemoBundle } from "./data/demos";
 import { getConfiguredApiBaseUrl, runLiveAnalysis, type LiveProgress } from "./lib/api";
+import { visionNotice } from "./lib/visionNotice";
 
 type ResultWithOptionalVision = IncidentResult & { visionSummary?: string };
 
@@ -40,7 +41,9 @@ export function App() {
   const apiBaseUrl = useMemo(() => getConfiguredApiBaseUrl(), []);
   const [mode, setMode] = useState<RuntimeMode>("demo");
   const [activePresetId, setActivePresetId] = useState<string>(SAMPLE_FIXTURE_BUNDLE.id);
-  const [result, setResult] = useState<ResultWithOptionalVision>(SAMPLE_FIXTURE_BUNDLE.result);
+  // null while a live run is in flight or after it failed: an older diagnosis is never shown for it.
+  const [result, setResult] = useState<ResultWithOptionalVision | null>(SAMPLE_FIXTURE_BUNDLE.result);
+  const [sentScreenshot, setSentScreenshot] = useState(false);
   const [alarmChartUrl, setAlarmChartUrl] = useState<string | undefined>(
     SAMPLE_FIXTURE_BUNDLE.alarmChartUrl,
   );
@@ -75,19 +78,23 @@ export function App() {
   }, [visionLightboxOpen]);
 
   const selectedNode = useMemo(
-    () => result.causalGraph.nodes.find((n) => n.id === selectedNodeId) ?? null,
-    [result.causalGraph.nodes, selectedNodeId],
+    () => result?.causalGraph.nodes.find((n) => n.id === selectedNodeId) ?? null,
+    [result, selectedNodeId],
   );
 
-  const visionDurationMs = useMemo(
-    () => result.timings.find((t) => t.stage === "VISION")?.durationMs,
-    [result.timings],
-  );
+  // Demo timings are made up, so they are not shown next to the screenshot.
+  const visionDurationMs =
+    mode === "live" ? result?.timings.find((t) => t.stage === "VISION")?.durationMs : undefined;
 
   const cancelLiveRun = () => {
     abortRef.current?.abort();
     abortRef.current = null;
     setIsLiveRunning(false);
+  };
+
+  const handleCancelByUser = () => {
+    cancelLiveRun();
+    setLiveError("Análisis en vivo cancelado.");
   };
 
   const handleSelectPreset = (bundle: DemoBundle) => {
@@ -104,7 +111,14 @@ export function App() {
     setSelectedNodeId(pickDefaultNodeId(bundle.result));
   };
 
+  /** A fresh form, unless it holds what the user typed themselves. */
+  const handleOpenEmptyForm = () => {
+    setModalPrefill(null);
+    setInputModalOpen(true);
+  };
+
   const handleAddEvidenceAndReanalyze = () => {
+    if (!result) return;
     setAuditDrawerOpen(false);
     setModalPrefill({
       nonce: Date.now(),
@@ -126,23 +140,27 @@ export function App() {
     cancelLiveRun();
     const controller = new AbortController();
     abortRef.current = controller;
+    // Only the newest run may write state; a replaced or cancelled one is ignored.
+    const isCurrent = () => abortRef.current === controller;
     setMode("live");
+    setActivePresetId("live");
     setIsLiveRunning(true);
     setLiveError(null);
+    // Nothing from the previous case survives into this one, whether it succeeds or fails.
+    setResult(null);
+    setAlarmChartUrl(undefined);
+    setSelectedNodeId(null);
+    setDemoLogCount(0);
+    setAuditDrawerOpen(false);
+    setVisionLightboxOpen(false);
+    setSentScreenshot(Boolean(payload.screenshotFile));
     setCurrentService(payload.service.trim());
-    if (payload.inlineLogs.trim()) {
-      setCurrentLogsText(payload.inlineLogs.trim());
-    }
+    setCurrentLogsText(payload.inlineLogs.trim());
     setLiveProgress({
       phase: "SUBMITTING_INCIDENT",
       elapsedMs: 0,
       message: "Ejecutando pipeline Step Functions en AWS…",
     });
-
-    const nextChartUrl = payload.screenshotFile
-      ? URL.createObjectURL(payload.screenshotFile)
-      : undefined;
-    setAlarmChartUrl(nextChartUrl);
 
     try {
       const nextResult = await runLiveAnalysis({
@@ -153,11 +171,16 @@ export function App() {
         inlineLogs: payload.inlineLogs,
         logFile: payload.logFile,
         screenshotFile: payload.screenshotFile,
-        onProgress: setLiveProgress,
+        onProgress: (progress) => {
+          if (isCurrent()) setLiveProgress(progress);
+        },
         signal: controller.signal,
       });
-      setActivePresetId("live");
+      if (!isCurrent()) return;
       setResult(nextResult);
+      setAlarmChartUrl(
+        payload.screenshotFile ? URL.createObjectURL(payload.screenshotFile) : undefined,
+      );
       setDemoLogCount(nextResult.parsedLogs.length);
       if (!payload.inlineLogs.trim() && nextResult.parsedLogs.length > 0) {
         setCurrentLogsText(deriveLogsText(nextResult));
@@ -167,40 +190,19 @@ export function App() {
       }
       setSelectedNodeId(pickDefaultNodeId(nextResult));
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        setLiveError("Análisis en vivo cancelado.");
-      } else {
-        setLiveError(err instanceof Error ? err.message : "Error en la solicitud a la API Live.");
-      }
+      if (!isCurrent()) return;
+      setLiveError(err instanceof Error ? err.message : "Error en la solicitud a la API Live.");
     } finally {
-      setIsLiveRunning(false);
-      abortRef.current = null;
+      if (isCurrent()) {
+        abortRef.current = null;
+        setIsLiveRunning(false);
+      }
     }
   };
 
-  const handleSimulateDemoUpload = (payload: {
-    title: string;
-    screenshotPreviewUrl?: string;
-    matchingPreset: DemoBundle;
-  }) => {
-    setMode("demo");
-    setLiveError(null);
-    setActivePresetId(payload.matchingPreset.id);
-    const simulated = {
-      ...payload.matchingPreset.result,
-      title: payload.title,
-    };
-    setResult(simulated);
-    setAlarmChartUrl(payload.screenshotPreviewUrl ?? payload.matchingPreset.alarmChartUrl);
-    setDemoLogCount(payload.matchingPreset.logs.length);
-    setCurrentLogsText(deriveLogsText(simulated));
-    setCurrentService(derivePrimaryService(simulated));
-    setSelectedNodeId(pickDefaultNodeId(simulated));
-  };
-
-  const totalTokens = result.usage.inputTokens + result.usage.outputTokens;
-  const isAbstained = result.status === "INSUFFICIENT_EVIDENCE";
-  const showVisionBlock = Boolean(alarmChartUrl || result.visionSummary);
+  const isAbstained = result?.status === "INSUFFICIENT_EVIDENCE";
+  const isDemo = mode === "demo";
+  const showVisionBlock = Boolean(alarmChartUrl || result?.visionSummary);
 
   return (
     <div className="min-h-screen bg-[#090d16] text-slate-100 flex flex-col">
@@ -210,7 +212,7 @@ export function App() {
         isLiveRunning={isLiveRunning}
         apiBaseUrl={apiBaseUrl}
         onSelectPreset={handleSelectPreset}
-        onOpenInputModal={() => setInputModalOpen(true)}
+        onOpenInputModal={handleOpenEmptyForm}
       />
 
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-5 sm:px-6 space-y-4">
@@ -234,12 +236,23 @@ export function App() {
           </div>
         )}
 
+        {isDemo && (
+          <p
+            role="note"
+            className="rounded-xl border border-violet-500/45 bg-violet-950/30 px-4 py-2.5 text-xs text-violet-100"
+          >
+            <strong className="font-bold">Ejemplo ilustrativo.</strong> Escrito a mano: no es una
+            ejecución en vivo. El modelo, los tiempos, los tokens y el runbook son de muestra.
+          </p>
+        )}
+
         <PipelineStepper
           result={result}
+          mode={mode}
+          sentScreenshot={sentScreenshot}
           isLiveRunning={isLiveRunning}
           liveProgress={liveProgress}
-          liveError={liveError}
-          onCancelLiveRun={cancelLiveRun}
+          onCancelLiveRun={handleCancelByUser}
         />
 
         {isLiveRunning ? (
@@ -269,6 +282,33 @@ export function App() {
               </div>
             </div>
           </section>
+        ) : !result ? (
+          <section
+            aria-label="Sin diagnóstico"
+            className="rounded-2xl border border-slate-800 bg-[#0f1623] p-8 text-center space-y-3"
+          >
+            <h1 className="text-base font-bold text-slate-100">No hay diagnóstico para mostrar</h1>
+            <p className="text-xs sm:text-sm text-slate-300">
+              El análisis en vivo no terminó. Se quitó el resultado anterior para no confundirlo con
+              este incidente.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setInputModalOpen(true)}
+                className="rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300 cursor-pointer"
+              >
+                Revisar y reintentar
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectPreset(DEMO_PRESETS[0]!)}
+                className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
+              >
+                Ver un ejemplo ilustrativo
+              </button>
+            </div>
+          </section>
         ) : (
           <>
             <AbstentionBanner
@@ -281,6 +321,11 @@ export function App() {
               <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4">
                 <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
+                    {isDemo && (
+                      <span className="rounded-full border border-violet-500/45 bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-200">
+                        Ejemplo ilustrativo
+                      </span>
+                    )}
                     {isAbstained ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/45 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
                         <AlertTriangle className="h-3.5 w-3.5" />
@@ -303,7 +348,7 @@ export function App() {
                     </span>
 
                     <span className="font-mono text-[11px] text-slate-300">
-                      {totalTokens.toLocaleString()} tokens
+                      {(result.usage.inputTokens + result.usage.outputTokens).toLocaleString()} tokens
                     </span>
 
                     {demoLogCount > 0 && (
@@ -350,7 +395,7 @@ export function App() {
                         <button
                           type="button"
                           onClick={() => setVisionLightboxOpen(true)}
-                          aria-label="Ampliar gráfico de alarma de Multimodal Vision"
+                          aria-label="Ampliar la captura de alarma"
                           className="group relative h-14 w-24 shrink-0 overflow-hidden rounded-lg border border-slate-700 bg-slate-950 cursor-pointer"
                         >
                           <img
@@ -366,16 +411,15 @@ export function App() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-cyan-300">
                           <Eye className="h-3.5 w-3.5 shrink-0" />
-                          <span>Vision Analysis</span>
+                          <span>{isDemo ? "Gráfico ilustrativo" : "Captura"}</span>
                           {visionDurationMs !== undefined && (
                             <span className="font-mono text-slate-300">
                               · {visionDurationMs.toLocaleString()} ms
                             </span>
                           )}
                         </div>
-                        <p className="mt-0.5 text-[11px] text-slate-300 line-clamp-2">
-                          {result.visionSummary ??
-                            "Captura adjunta procesada por la etapa Multimodal Vision."}
+                        <p className="mt-0.5 text-[11px] text-slate-300 line-clamp-3">
+                          {visionNotice(mode, result.visionSummary)}
                         </p>
                       </div>
                     </div>
@@ -414,19 +458,22 @@ export function App() {
         prefill={modalPrefill}
         onCloseModal={() => setInputModalOpen(false)}
         onSubmitLive={handleSubmitLive}
-        onSimulateDemoUpload={handleSimulateDemoUpload}
+        onShowExample={handleSelectPreset}
       />
 
-      <AuditDrawer
-        open={auditDrawerOpen}
-        onClose={() => setAuditDrawerOpen(false)}
-        result={result}
-        alarmChartUrl={alarmChartUrl}
-        onAddEvidenceAndReanalyze={handleAddEvidenceAndReanalyze}
-      />
+      {result && (
+        <AuditDrawer
+          open={auditDrawerOpen}
+          onClose={() => setAuditDrawerOpen(false)}
+          result={result}
+          illustrative={isDemo}
+          alarmChartUrl={alarmChartUrl}
+          onAddEvidenceAndReanalyze={handleAddEvidenceAndReanalyze}
+        />
+      )}
 
       {/* Lightbox modal for Vision Analysis thumbnail */}
-      {visionLightboxOpen && alarmChartUrl && (
+      {visionLightboxOpen && alarmChartUrl && result && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
           onClick={(e) => {
@@ -436,16 +483,16 @@ export function App() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Vista ampliada de Multimodal Vision"
+            aria-label="Vista ampliada de la captura de alarma"
             className="w-full max-w-4xl rounded-2xl border border-slate-800 bg-[#0b101b] p-4 shadow-2xl space-y-3"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
                 <Eye className="h-4 w-4 text-cyan-300" />
-                <span>Multimodal Vision · Captura de Alarma</span>
+                <span>{isDemo ? "Ejemplo ilustrativo · Gráfico" : "Captura de alarma"}</span>
                 {visionDurationMs !== undefined && (
                   <span className="font-mono text-slate-300">
-                    ({visionDurationMs.toLocaleString()} ms)
+                    (etapa Vision {visionDurationMs.toLocaleString()} ms)
                   </span>
                 )}
               </div>
@@ -463,9 +510,9 @@ export function App() {
               alt="Vista ampliada de gráfico de alarma"
               className="w-full h-auto rounded-xl border border-slate-800"
             />
-            {result.visionSummary && (
-              <p className="text-xs text-slate-200 leading-relaxed">{result.visionSummary}</p>
-            )}
+            <p className="text-xs text-slate-200 leading-relaxed">
+              {visionNotice(mode, result.visionSummary)}
+            </p>
           </div>
         </div>
       )}

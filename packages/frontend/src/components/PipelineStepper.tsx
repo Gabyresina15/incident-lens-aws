@@ -3,10 +3,11 @@ import { CheckCircle2, Clock, Eye, FileSearch, GitMerge, Loader2, ShieldCheck, X
 import type { LiveProgress } from "../lib/api";
 
 interface PipelineStepperProps {
-  result: IncidentResult;
+  result: IncidentResult | null;
+  mode: "demo" | "live";
+  sentScreenshot: boolean;
   isLiveRunning: boolean;
   liveProgress: LiveProgress | null;
-  liveError: string | null;
   onCancelLiveRun?: () => void;
 }
 
@@ -15,18 +16,19 @@ interface VisualStage {
   label: string;
   sublabel: string;
   durationLabel: string;
-  status: "done" | "active" | "pending" | "error";
+  status: "done" | "active" | "pending";
   icon: typeof Eye;
 }
 
 export function PipelineStepper({
   result,
+  mode,
+  sentScreenshot,
   isLiveRunning,
   liveProgress,
-  liveError,
   onCancelLiveRun,
 }: PipelineStepperProps) {
-  const timingMap = new Map<StageName, number>(result.timings.map((t) => [t.stage, t.durationMs]));
+  const timingMap = new Map<StageName, number>((result?.timings ?? []).map((t) => [t.stage, t.durationMs]));
 
   const visionMs = timingMap.get("VISION");
   const ragMs = timingMap.get("RAG");
@@ -40,10 +42,8 @@ export function PipelineStepper({
   const formatMs = (ms: number | undefined) => (ms !== undefined ? `${ms.toLocaleString()} ms` : "—");
 
   const getStatus = (stageIdx: number): VisualStage["status"] => {
-    if (liveError && !isLiveRunning && liveProgress) {
-      return stageIdx === 0 ? "error" : "pending";
-    }
-    if (!isLiveRunning) return "done";
+    // Without a result nothing is marked: the client does not know which stage failed.
+    if (!isLiveRunning) return result ? "done" : "pending";
     if (!liveProgress) return "active";
     if (liveProgress.phase === "UPLOADING_SCREENSHOT") return stageIdx === 0 ? "active" : "pending";
     if (liveProgress.phase === "UPLOADING_LOGS" || liveProgress.phase === "SUBMITTING_INCIDENT") {
@@ -56,7 +56,14 @@ export function PipelineStepper({
     {
       key: "extract-vision",
       label: "Multimodal Vision",
-      sublabel: isLiveRunning ? "Analizando captura de alarma" : `Modelo: ${result.modelId}`,
+      sublabel:
+        mode === "demo"
+          ? "Datos de muestra"
+          : !isLiveRunning && !result
+            ? "Sin resultado"
+            : !sentScreenshot
+              ? "Sin captura adjunta"
+              : "Lectura sin confirmar",
       durationLabel: isLiveRunning ? "en curso" : formatMs(visionMs),
       status: getStatus(0),
       icon: Eye,
@@ -66,8 +73,10 @@ export function PipelineStepper({
       label: "Parse Logs",
       sublabel: isLiveRunning
         ? "Extrayendo líneas clave"
-        : `${result.parsedLogs.length} líneas citadas / contexto`,
-      durationLabel: isLiveRunning ? "pendiente" : `${result.parsedLogs.length} líneas`,
+        : result
+          ? `${result.parsedLogs.length} líneas citadas / contexto`
+          : "Sin resultado",
+      durationLabel: isLiveRunning ? "pendiente" : result ? `${result.parsedLogs.length} líneas` : "—",
       status: getStatus(1),
       icon: FileSearch,
     },
@@ -76,7 +85,9 @@ export function PipelineStepper({
       label: "Hybrid RAG",
       sublabel: isLiveRunning
         ? "Fusión BM25 + embeddings RRF"
-        : `${result.retrievedPostmortems.length} postmortem(s) RRF`,
+        : result
+          ? `${result.retrievedPostmortems.length} postmortem(s) RRF`
+          : "Sin resultado",
       durationLabel: isLiveRunning ? "pendiente" : formatMs(ragMs),
       status: getStatus(2),
       icon: GitMerge,
@@ -86,7 +97,9 @@ export function PipelineStepper({
       label: "Synthesize & Verify",
       sublabel: isLiveRunning
         ? "Generación + guardrail de citas"
-        : `${result.citations.length} citas · ${result.rejectedClaims.length} descartadas`,
+        : result
+          ? `${result.citations.length} citas · ${result.rejectedClaims.length} descartadas`
+          : "Sin resultado",
       durationLabel: isLiveRunning
         ? "pendiente"
         : synthVerifyMs !== undefined
@@ -97,7 +110,7 @@ export function PipelineStepper({
     },
   ];
 
-  const totalMs = result.timings.reduce((acc, t) => acc + t.durationMs, 0);
+  const totalMs = (result?.timings ?? []).reduce((acc, t) => acc + t.durationMs, 0);
 
   return (
     <section
@@ -121,7 +134,9 @@ export function PipelineStepper({
             <Clock className="h-3.5 w-3.5 text-slate-400" />
             {isLiveRunning
               ? `${Math.round((liveProgress?.elapsedMs ?? 0) / 1000)}s`
-              : `Total: ${totalMs.toLocaleString()} ms`}
+              : !result
+                ? "Sin resultado"
+                : `${mode === "demo" ? "Total ilustrativo" : "Total"}: ${totalMs.toLocaleString()} ms`}
           </span>
           {isLiveRunning && onCancelLiveRun && (
             <button
@@ -144,9 +159,7 @@ export function PipelineStepper({
               ? "border-emerald-500/30 bg-[#090d16]/85"
               : stage.status === "active"
                 ? "border-cyan-400/60 bg-cyan-950/25"
-                : stage.status === "error"
-                  ? "border-rose-500/60 bg-rose-950/25"
-                  : "border-slate-800 bg-[#090d16]/50 opacity-75";
+                : "border-slate-800 bg-[#090d16]/50 opacity-75";
 
           return (
             <div
@@ -171,7 +184,6 @@ export function PipelineStepper({
                 <div className="shrink-0 flex flex-col items-end gap-1">
                   {stage.status === "done" && <CheckCircle2 className="h-4 w-4 text-emerald-400" />}
                   {stage.status === "active" && <Loader2 className="h-4 w-4 text-cyan-300 animate-spin" />}
-                  {stage.status === "error" && <XCircle className="h-4 w-4 text-rose-400" />}
                   <span className="text-[11px] font-mono text-slate-300">{stage.durationLabel}</span>
                 </div>
               </div>
