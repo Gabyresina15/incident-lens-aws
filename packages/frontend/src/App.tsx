@@ -19,6 +19,7 @@ import { PipelineStepper } from "./components/PipelineStepper";
 import { WarRoomHeader, type RuntimeMode } from "./components/WarRoomHeader";
 import { DEMO_PRESETS, SAMPLE_FIXTURE_BUNDLE, type DemoBundle } from "./data/demos";
 import { getConfiguredApiBaseUrl, runLiveAnalysis, type LiveProgress } from "./lib/api";
+import { describeError } from "./lib/apiErrors";
 import { visionNotice } from "./lib/visionNotice";
 
 type ResultWithOptionalVision = IncidentResult & { visionSummary?: string };
@@ -191,7 +192,7 @@ export function App() {
       setSelectedNodeId(pickDefaultNodeId(nextResult));
     } catch (err) {
       if (!isCurrent()) return;
-      setLiveError(err instanceof Error ? err.message : "Error en la solicitud a la API Live.");
+      setLiveError(describeError(err));
     } finally {
       if (isCurrent()) {
         abortRef.current = null;

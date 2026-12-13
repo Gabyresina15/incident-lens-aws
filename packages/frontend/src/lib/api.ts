@@ -10,6 +10,7 @@ import {
   type IncidentResult,
   type UploadRequest,
 } from "@incidentlens/contracts";
+import { describeFailedRun, describeHttpError } from "./apiErrors";
 
 const POLL_INTERVAL_MS = 2_000;
 const POLL_TIMEOUT_MS = 6 * 60 * 1000;
@@ -76,7 +77,7 @@ async function presignedUpload(
 
   if (!initRes.ok) {
     const errText = await initRes.text().catch(() => "");
-    throw new Error(`Error en POST /uploads (${initRes.status}): ${errText || initRes.statusText}`);
+    throw new Error(describeHttpError(initRes.status, errText));
   }
 
   const upload = UploadResponseSchema.parse(await initRes.json());
@@ -219,7 +220,7 @@ export async function runLiveAnalysis(opts: SubmitLiveOptions): Promise<Incident
 
   if (!createRes.ok) {
     const errText = await createRes.text().catch(() => "");
-    throw new Error(`Error en POST /incidents (${createRes.status}): ${errText || createRes.statusText}`);
+    throw new Error(describeHttpError(createRes.status, errText));
   }
 
   const created = CreateIncidentResponseSchema.parse(await createRes.json());
@@ -268,7 +269,7 @@ export async function runLiveAnalysis(opts: SubmitLiveOptions): Promise<Incident
     failures = 0;
     if (!getRes.ok) {
       const errText = await getRes.text().catch(() => "");
-      throw new Error(`Error en GET /incidents/${created.incidentId} (${getRes.status}): ${errText || getRes.statusText}`);
+      throw new Error(describeHttpError(getRes.status, errText));
     }
 
     const body: GetIncidentResponse = GetIncidentResponseSchema.parse(await getRes.json());
@@ -276,7 +277,7 @@ export async function runLiveAnalysis(opts: SubmitLiveOptions): Promise<Incident
       return body.result;
     }
     if (body.state === "FAILED") {
-      throw new Error(body.error || `El análisis del incidente ${created.incidentId} falló.`);
+      throw new Error(describeFailedRun(body.error));
     }
 
     await sleep(POLL_INTERVAL_MS, signal);

@@ -25,7 +25,7 @@ Ante un incidente en producción, un equipo SRE/DevOps tiene que cruzar logs, gr
 - **Redacción antes del modelo:** claves, tokens, contraseñas y e-mails de formatos conocidos se reemplazan en los logs sin mover los números de línea.
 - **Abstención explícita:** si la evidencia no alcanza, responde `INSUFFICIENT_EVIDENCE` en lugar de adivinar.
 
-**Probarlo:** los tres botones de *Demos* (Checkout / DB 504, Auth / 429 Spike y Abstention Case) muestran ejemplos ilustrativos escritos a mano ([`corpus/demos/`](corpus/demos/)): no son corridas del modelo. Sus tiempos y tokens no son mediciones, y su runbook puede incluir un paso que modifica recursos, que un análisis real hoy descartaría. Para un análisis real, tocá **Analizar incidente en vivo**, pegá tus logs y confirmá con **Ejecutar análisis en vivo**. Usá solo datos de prueba.
+**Probarlo:** los tres botones bajo el rótulo *Ejemplo ilustrativo* (Checkout / DB 504, Auth / 429 Spike y Abstention Case) muestran ejemplos ilustrativos escritos a mano ([`corpus/demos/`](corpus/demos/)): no son corridas del modelo. Sus tiempos y tokens no son mediciones, y su runbook puede incluir un paso que modifica recursos, que un análisis real hoy descartaría. Para un análisis real, tocá **Analizar incidente en vivo**, pegá tus logs y confirmá con **Ejecutar análisis en vivo**. Usá solo datos de prueba.
 
 ## Arquitectura
 
