@@ -146,21 +146,21 @@ Fuente: [`evals/report.live.md`](evals/report.live.md). El pipeline corre en la 
 
 - **Alcance de la recuperación:** la evaluación elige los 4 mejores entre **12** postmortems de muestra (`packages/backend/fixtures/corpus/`). El despliegue elige 4 entre **40**, así que Recall@4 y MRR no se pueden trasladar a producción.
 - **Root Cause Accuracy:** proporción de los casos que debían diagnosticarse en los que la respuesta es `DIAGNOSED` y el **servicio** del nodo causa raíz coincide con el esperado. No evalúa la explicación, el grafo ni el runbook.
-- **Versión medida:** la corrida es anterior a los cambios de verificación, prompt y redacción actuales. Falta repetirla (`npm run eval`).
+- **Versión medida:** una corrida del 12/12/2026 con la verificación, el prompt y la redacción actuales. Se repite con `npm run eval -w @incidentlens/evals`; el modelo no es determinista y los números pueden variar.
 
 | Métrica | Valor | Base |
 | --- | --- | --- |
 | Recall@4 (4 de 12) | 1.000 | casos con postmortem relevante |
 | MRR | 1.000 | casos con postmortem relevante |
-| Root Cause Accuracy | 91,3% | casos que debían diagnosticarse |
+| Root Cause Accuracy | 100% | casos que debían diagnosticarse |
 | Citation Precision | 100% | citas del resultado final |
-| Draft Citation Acceptance | 85,2% | citas propuestas por el modelo |
+| Draft Citation Acceptance | 100% | citas propuestas por el modelo |
 | Abstention Recall | 1.000 | casos que debían abstenerse |
-| Abstention Precision | 0,778 | abstenciones emitidas |
-| Abstention F1 | 0,875 | |
-| Citations Checked | 92 | |
+| Abstention Precision | 1.000 | abstenciones emitidas |
+| Abstention F1 | 1.000 | |
+| Citations Checked | 82 | |
 
-**El verificador descartó ~14,8% de las citas propuestas por el LLM (16 de 108) y el resultado final quedó con 92/92 citas literales.** Ese 100% es una garantía del diseño; la calidad del modelo se ve en el 85,2%. Los dos fallos fueron abstenciones en casos que debían diagnosticarse (`clear-02` y `clear-07`).
+**Los 30 casos pasaron: 23 diagnósticos y 7 abstenciones esperadas.** En esta corrida el verificador no tuvo que descartar ninguna de las 82 citas, así que no muestra al guardrail rechazando nada; ese comportamiento lo cubren los tests. Son 30 casos sintéticos y una sola corrida: no garantiza el mismo resultado con incidentes reales.
 
 ### Ejecuciones en vivo contra la API en `us-east-2`
 
