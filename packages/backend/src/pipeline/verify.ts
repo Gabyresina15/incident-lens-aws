@@ -35,7 +35,7 @@ import {
   VisionArtifactSchema,
   visionKey,
 } from "./artifacts";
-import { isBlockedCommand } from "./command-policy";
+import { isReadOnlyCommand } from "./command-policy";
 import { loadInput } from "./input";
 import { extractJsonObject } from "./json";
 
@@ -57,7 +57,6 @@ const DraftEdgeSchema = z.object(CausalEdgeSchema.shape);
 const DraftStepSchema = z.object({
   title: z.string().min(1),
   command: z.string(),
-  readOnly: z.boolean().catch(false),
   citationIds: z.array(z.string()).catch([]),
 });
 
@@ -96,6 +95,40 @@ const clamp = (value: unknown, fallback: number) =>
   typeof value === "number" && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
 const describe = (value: unknown) => (JSON.stringify(value) ?? "null").slice(0, 300);
 
+/*
+ * Models drift on field types and names. These repairs only change the shape of the draft:
+ * every quote still has to appear verbatim in its source.
+ */
+const toNumber = (value: unknown) =>
+  typeof value === "string" && /^\s*\d+(\.\d+)?\s*$/.test(value) ? Number(value) : value;
+const upper = (value: unknown) => (typeof value === "string" ? value.trim().toUpperCase().replace(/[ -]/g, "_") : value);
+const NODE_KINDS: readonly string[] = CausalNodeSchema.shape.kind.options;
+
+function repairCitation(item: unknown) {
+  const c = asRecord(item);
+  return { ...c, quote: c.quote ?? c.excerpt ?? c.text, lineNumber: toNumber(c.lineNumber) };
+}
+function repairNode(item: unknown) {
+  const node = asRecord(item);
+  const kind = upper(node.kind);
+  return {
+    ...node,
+    kind: typeof kind === "string" && NODE_KINDS.includes(kind) ? kind : "OTHER",
+    role: upper(node.role),
+    confidence: toNumber(node.confidence),
+  };
+}
+const repairEdge = (item: unknown) => ({ ...asRecord(item), confidence: toNumber(asRecord(item).confidence) });
+
+/** Timestamps and level names: a quote made only of these matches many lines and says nothing. */
+const LOG_NOISE =
+  /\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?|\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?|\b(?:TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL)\b/g;
+
+function isTrivialLogQuote(quote: string): boolean {
+  const rest = quote.replace(LOG_NOISE, " ").replace(/\s+/g, " ").trim();
+  return rest.length < MIN_QUOTE_CHARS || (rest.match(/[A-Za-z]/g)?.length ?? 0) < 3;
+}
+
 /**
  * Deterministic gate between the model and the user. Nothing reaches the result unless it is
  * backed by a quote that appears verbatim in the cited log line or retrieved postmortem; if what
@@ -122,7 +155,7 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
   const proposed = asArray(draft.citations);
   let citationsRejected = 0;
   for (const item of proposed) {
-    const parsed = DraftCitationSchema.safeParse(item);
+    const parsed = DraftCitationSchema.safeParse(repairCitation(item));
     const failure = ((): [RejectedClaim["reason"], string] | undefined => {
       if (!parsed.success) return ["UNKNOWN_SOURCE", "Citation is malformed or names no known source type."];
       const c = parsed.data;
@@ -131,6 +164,7 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
         return ["QUOTE_MISMATCH", `Quote is shorter than ${MIN_QUOTE_CHARS} characters.`];
       }
       if (c.sourceType === "LOG") {
+        if (isTrivialLogQuote(c.quote)) return ["NO_SUPPORTING_EVIDENCE", "Quote is only a timestamp, a level or an id."];
         const line = rawLines[c.lineNumber - 1];
         if (line === undefined || !line.trim()) return ["UNKNOWN_SOURCE", `Log line ${c.lineNumber} does not exist.`];
         // Only the part of a line that the result keeps (and the user can see) can be cited.
@@ -158,7 +192,7 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
   // 2. Nodes and edges keep only verified citations; a claim left with none is dropped.
   let nodes: CausalNode[] = [];
   for (const item of asArray(graph.nodes)) {
-    const parsed = DraftNodeSchema.safeParse(item);
+    const parsed = DraftNodeSchema.safeParse(repairNode(item));
     if (!parsed.success || nodes.some((n) => n.id === parsed.data.id)) {
       reject(`Node: ${describe(item)}`, "NO_SUPPORTING_EVIDENCE", "Node is malformed or duplicated.");
       continue;
@@ -179,7 +213,7 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
 
   // 3. Abstention: the surviving evidence must be enough to name a root cause.
   const minCitations = params.minVerifiedCitations ?? DEFAULT_MIN_VERIFIED_CITATIONS;
-  const confidence = clamp(draft.confidence, root?.confidence ?? 0);
+  const confidence = clamp(toNumber(draft.confidence), root?.confidence ?? 0);
   const logCitationIds = new Set(citations.filter((c) => c.sourceType === "LOG").map((c) => c.id));
   const hasLogs = rawLines.some((line) => line.trim());
   const reasons: string[] = [];
@@ -191,8 +225,14 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
     if (citations.length < minCitations) {
       reasons.push(`only ${citations.length} verified citation(s), ${minCitations} required`);
     }
-    if (hasLogs && !root.citationIds.some((id) => logCitationIds.has(id))) {
-      reasons.push("the root cause is not backed by any log line");
+    // A postmortem describes a past incident and a screenshot cannot be cited, so only a log line
+    // shows that the cause is present now.
+    if (!root.citationIds.some((id) => logCitationIds.has(id))) {
+      reasons.push(
+        hasLogs
+          ? "the root cause is not backed by any log line"
+          : "a screenshot alone cannot back a root cause; add the log lines",
+      );
     }
     if (confidence < MIN_CONFIDENCE) reasons.push(`confidence ${confidence} is below ${MIN_CONFIDENCE}`);
   }
@@ -205,7 +245,7 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
   const nodeIds = new Set(nodes.map((n) => n.id));
   const edges: CausalEdge[] = [];
   for (const item of asArray(graph.edges)) {
-    const parsed = DraftEdgeSchema.safeParse(item);
+    const parsed = DraftEdgeSchema.safeParse(repairEdge(item));
     if (!parsed.success || edges.some((e) => e.id === parsed.data.id)) {
       reject(`Edge: ${describe(item)}`, "NO_SUPPORTING_EVIDENCE", "Edge is malformed or duplicated.");
       continue;
@@ -222,7 +262,7 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
     }
   }
 
-  // 4. Runbook: only single, non-destructive AWS CLI commands backed by verified citations.
+  // 4. Runbook: only single, read-only AWS CLI commands backed by verified citations.
   const steps: RunbookStep[] = [];
   const draftRunbook = asRecord(draft.runbook);
   for (const item of abstain ? [] : asArray(draftRunbook.steps)) {
@@ -236,12 +276,13 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
       reject(parsed.data.title, "NO_SUPPORTING_EVIDENCE", "None of the step's citations could be verified.");
       continue;
     }
-    const step = RunbookStepSchema.safeParse({ ...parsed.data, order: steps.length + 1, verified: true, citationIds });
+    // readOnly is what the allow list says, never what the model claims.
+    const step = RunbookStepSchema.safeParse({ ...parsed.data, order: steps.length + 1, readOnly: true, verified: true, citationIds });
     const claim = `${parsed.data.title}: ${parsed.data.command}`;
     if (!step.success || SHELL_SYNTAX.test(step.data.command)) {
       reject(claim, "UNSAFE_COMMAND", "Not a single plain AWS CLI command.");
-    } else if (isBlockedCommand(step.data.command)) {
-      reject(claim, "UNSAFE_COMMAND", "Destructive or arbitrary-execution AWS operation.");
+    } else if (!isReadOnlyCommand(step.data.command)) {
+      reject(claim, "UNSAFE_COMMAND", "Not on the list of read-only AWS operations.");
     } else {
       steps.push(step.data);
     }

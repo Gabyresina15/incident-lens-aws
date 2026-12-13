@@ -1,16 +1,14 @@
 import type { ContentBlock, IncidentInput, PipelineState } from "@incidentlens/contracts";
+import { redact } from "../logs/redact";
 import { logEvent } from "../observability/emf";
 import type { PipelineDeps } from "../runtime/deps";
 import { getText, putJson } from "../runtime/store";
-import { logsKey, type VisionArtifact, VisionFindingsSchema, visionKey } from "./artifacts";
+import { logsKey, type VisionArtifact, type VisionFindings, VisionFindingsSchema, visionKey } from "./artifacts";
 import { loadInput } from "./input";
 import { extractJsonObject } from "./json";
+import { VISION_SYSTEM } from "./prompts";
 
 const VISION_MAX_TOKENS = 800;
-
-const SYSTEM = `You read monitoring dashboards and incident screenshots for an SRE team.
-Report only what is visible. Respond with one JSON object and nothing else:
-{"summary": string, "metrics": [{"name": string, "value": number|string, "unit": string}], "anomalies": [string]}`;
 
 type ImageFormat = Extract<ContentBlock, { type: "image" }>["format"];
 
@@ -33,9 +31,21 @@ async function materialiseLogs({ store }: PipelineDeps, state: PipelineState, in
     if (logs === undefined) throw new Error(`Uploaded logs ${input.logsKey} not found`);
   }
   if (logs === undefined) return false;
-  await store.put(logsKey(state), logs, "text/plain");
+  // Redaction keeps every line break, so citations still point at the user's line numbers.
+  await store.put(logsKey(state), redact(logs), "text/plain");
   return true;
 }
+
+/** The model may copy a secret it read in the image, and the findings go on to the next prompt. */
+const redactFindings = ({ summary, metrics, anomalies }: VisionFindings): VisionFindings => ({
+  summary: redact(summary),
+  metrics: metrics.map((m) => ({
+    ...m,
+    name: redact(m.name),
+    value: typeof m.value === "string" ? redact(m.value) : m.value,
+  })),
+  anomalies: anomalies.map(redact),
+});
 
 async function analyse(deps: PipelineDeps, input: IncidentInput): Promise<Omit<VisionArtifact, "hasLogs" | "durationMs">> {
   const noUsage = { inputTokens: 0, outputTokens: 0 };
@@ -46,7 +56,7 @@ async function analyse(deps: PipelineDeps, input: IncidentInput): Promise<Omit<V
     const format = imageFormat(input.screenshotKey, bytes);
     if (!format) return { mode: "LOG_ONLY", reason: "Unsupported screenshot format", usage: noUsage };
     const out = await deps.bedrock.converse({
-      system: SYSTEM,
+      system: VISION_SYSTEM,
       messages: [
         {
           role: "user",
@@ -61,7 +71,7 @@ async function analyse(deps: PipelineDeps, input: IncidentInput): Promise<Omit<V
     });
     const json = extractJsonObject(out.text);
     if (json === undefined) return { mode: "LOG_ONLY", reason: "Vision output was not JSON", usage: out.usage };
-    return { mode: "VISION", findings: VisionFindingsSchema.parse(json), usage: out.usage };
+    return { mode: "VISION", findings: redactFindings(VisionFindingsSchema.parse(json)), usage: out.usage };
   } catch (error) {
     const reason = `Vision call failed: ${error instanceof Error ? error.message : String(error)}`;
     logEvent("WARN", "vision degraded to log-only", { reason }, deps.log);

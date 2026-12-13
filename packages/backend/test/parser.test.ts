@@ -57,6 +57,21 @@ describe("log parser", () => {
     ]);
   });
 
+  it("does not merge lines that differ in status code", () => {
+    const access = (status: number) => `2026-11-03T10:15:00.000Z INFO api-gateway GET /checkout status=${status} 12ms`;
+    const json = (statusCode: number) => JSON.stringify({ level: "INFO", service: "api", message: "request done", statusCode });
+    const nginx = (status: number) => `10.0.0.1 "GET /pay HTTP/1.1" ${status} 512`;
+    for (const line of [access, json, nginx]) {
+      const bundle = parseLogs([line(200), line(200), line(504)].join("\n"));
+      expect(bundle.deduped.map((l) => [l.lineNumber, l.occurrences])).toEqual([
+        [1, 2],
+        [3, 1],
+      ]);
+      // A 5xx at INFO level is still worth sending to the model.
+      expect(selectEvidence(bundle, 1).map((l) => l.lineNumber)).toEqual([3]);
+    }
+  });
+
   it("is deterministic and selects severe lines within the budget, in original order", () => {
     const noisy = Array.from({ length: 400 }, (_, i) =>
       i % 50 === 7 ? `2026-11-03T10:00:00.000Z ERROR svc-${i} failure ${"x".repeat(i % 7)}` : `2026-11-03T10:00:00.000Z INFO web tick ${"y".repeat(i % 13)}`,

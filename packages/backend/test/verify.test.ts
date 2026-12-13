@@ -169,7 +169,7 @@ describe("verifier", () => {
     const { result } = verify(d);
     expect(result.status).toBe("DIAGNOSED");
     expect(result.runbook?.steps.map((s) => s.title)).toEqual(["Check connections"]);
-    expect(result.rejectedClaims).toMatchObject([{ reason: "UNSAFE_COMMAND", detail: "Destructive or arbitrary-execution AWS operation." }]);
+    expect(result.rejectedClaims).toMatchObject([{ reason: "UNSAFE_COMMAND", detail: "Not on the list of read-only AWS operations." }]);
   });
 
   it("removes unsafe or unsupported runbook steps", () => {
@@ -210,7 +210,48 @@ describe("verifier", () => {
     const unread = verify(d, screenshotOnly).result;
     expect(unread.status).toBe("INSUFFICIENT_EVIDENCE");
     expect(unread.summary).toContain("neither logs nor a readable screenshot");
-    expect(verify(d, { ...screenshotOnly, screenshotAnalysed: true }).result.status).toBe("DIAGNOSED");
+    // Even with a readable screenshot, an old postmortem alone does not show the cause is present now.
+    const read = verify(d, { ...screenshotOnly, screenshotAnalysed: true }).result;
+    expect(read.status).toBe("INSUFFICIENT_EVIDENCE");
+    expect(read.summary).toContain("a screenshot alone cannot back a root cause");
+  });
+
+  it("repairs field names and types that models get wrong, without loosening the quote check", () => {
+    const d = draft({ confidence: "0.85" });
+    d.citations = d.citations.map((c) => {
+      const { quote, ...rest } = c as { quote: string; lineNumber?: number };
+      return { ...rest, excerpt: quote, ...(rest.lineNumber ? { lineNumber: String(rest.lineNumber) } : {}) };
+    }) as never;
+    Object.assign(d.causalGraph.nodes[0]!, { kind: "STORAGE", role: "root_cause", confidence: "0.85" });
+    d.causalGraph.edges[0]!.confidence = "0.8" as never;
+    const { result, citationsRejected } = verify(d);
+    expect(result.status).toBe("DIAGNOSED");
+    expect(citationsRejected).toBe(0);
+    expect(result.confidence).toBe(0.85);
+    expect(result.causalGraph.nodes[0]).toMatchObject({ kind: "OTHER", role: "ROOT_CAUSE" });
+    expect(result.causalGraph.edges).toHaveLength(2);
+    expect(IncidentResultSchema.safeParse(result).success).toBe(true);
+    d.citations[0] = { id: "c1", sourceType: "LOG", lineNumber: "2", excerpt: "the database was dropped" } as never;
+    expect(verify(d).citationsRejected).toBe(1);
+  });
+
+  it("rejects a quote that is only a timestamp or a level", () => {
+    for (const quote of ["2026-11-03T10:15:01.000Z", "2026-11-03", "10:15:01.000Z FATAL"]) {
+      const d = draft();
+      d.citations[0] = log("c1", 2, quote);
+      const { result } = verify(d);
+      expect(result.citations.map((c) => c.id)).not.toContain("c1");
+      expect(result.rejectedClaims).toContainEqual(expect.objectContaining({ reason: "NO_SUPPORTING_EVIDENCE" }));
+    }
+    const d = draft();
+    d.citations[0] = log("c1", 2, "2026-11-03T10:15:01.000Z FATAL orders-db remaining connection slots");
+    expect(verify(d).citationsRejected).toBe(0);
+  });
+
+  it("states that runbook steps are read-only whatever the model claims", () => {
+    const d = draft();
+    d.runbook.steps[0]!.readOnly = false;
+    expect(verify(d).result.runbook?.steps[0]?.readOnly).toBe(true);
   });
 
   it("does not count a quote beyond the part of a line that the result keeps", () => {

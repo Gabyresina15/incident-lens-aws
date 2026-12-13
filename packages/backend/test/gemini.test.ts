@@ -100,7 +100,7 @@ describe("GeminiPort.converse", () => {
         },
         { role: "model", parts: [{ text: "a chart" }] },
       ],
-      generationConfig: { maxOutputTokens: 800 },
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 800 },
     });
     expect(out).toMatchObject({
       text: "ok",
@@ -125,7 +125,7 @@ describe("GeminiPort.converse", () => {
       ...hello,
       temperature: 0,
     });
-    expect(calls[0]!.body.generationConfig).toEqual({ maxOutputTokens: 321, temperature: 0 });
+    expect(calls[0]!.body.generationConfig).toEqual({ responseMimeType: "application/json", maxOutputTokens: 321, temperature: 0 });
   });
 
   it("asks thinking models for low effort, adds headroom and omits temperature", async () => {
@@ -135,6 +135,7 @@ describe("GeminiPort.converse", () => {
       temperature: 0,
     });
     expect(calls[0]!.body.generationConfig).toEqual({
+      responseMimeType: "application/json",
       maxOutputTokens: 321 + 1024,
       thinkingConfig: { thinkingLevel: "LOW" },
     });
@@ -144,7 +145,7 @@ describe("GeminiPort.converse", () => {
     const { fetch, calls } = fakeFetch(answer("ok"));
     await port({ fetch, env: { GEMINI_MODEL_ID: "models/gemini-3.5-flash-lite" } }).instance.converse(hello);
     expect(calls[0]!.url).toContain("/models/gemini-3.5-flash-lite:generateContent");
-    expect(calls[0]!.body.generationConfig).toEqual({ maxOutputTokens: 321 });
+    expect(calls[0]!.body.generationConfig).toEqual({ responseMimeType: "application/json", maxOutputTokens: 321 });
   });
 
   it("drops thought parts, counts thinking tokens as output and reports truncation", async () => {

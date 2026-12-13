@@ -125,6 +125,8 @@ export class GeminiPort implements BedrockPort {
         parts: message.content.map(toPart),
       })),
       generationConfig: {
+        // Both pipeline prompts ask for one JSON object.
+        responseMimeType: "application/json",
         maxOutputTokens: parsed.maxTokens + (lowThinking ? THINKING_HEADROOM_TOKENS : 0),
         ...(parsed.temperature !== undefined && acceptsTemperature(modelId) && { temperature: parsed.temperature }),
         ...(lowThinking && { thinkingConfig: { thinkingLevel: "LOW" } }),

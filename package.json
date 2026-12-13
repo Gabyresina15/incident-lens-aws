@@ -2,6 +2,7 @@
   "name": "incident-lens-aws",
   "version": "2.0.0",
   "private": true,
+  "license": "MIT",
   "description": "IncidentLens v2 (War-Room Edition)",
   "type": "module",
   "engines": {

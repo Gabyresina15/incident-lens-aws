@@ -19,7 +19,7 @@ interface MockLog {
 }
 interface MockEvidence {
   logs?: MockLog[];
-  postmortems?: Array<{ id: string; excerpt: string }>;
+  postmortems?: Array<{ id: string; text: string }>;
 }
 
 function fnv1a(text: string): number {
@@ -141,9 +141,9 @@ export function heuristicDiagnosis(evidence: MockEvidence, seed: number): unknow
 
   const rootNode = nodes.find((n) => n.role === "ROOT_CAUSE")!;
   const rootLine = byService.get(root)!.lines[0]!;
-  const postmortem = (evidence.postmortems ?? []).find((pm) => norm(pm.excerpt).includes(root));
+  const postmortem = (evidence.postmortems ?? []).find((pm) => norm(pm.text).includes(root));
   if (postmortem) {
-    const quote = postmortem.excerpt.split(". ")[0]!.slice(0, 160);
+    const quote = postmortem.text.split(". ")[0]!.slice(0, 160);
     citations.push({ id: `c-${postmortem.id}`, sourceType: "POSTMORTEM", postmortemId: postmortem.id, quote });
     rootNode.citationIds.push(`c-${postmortem.id}`);
   }

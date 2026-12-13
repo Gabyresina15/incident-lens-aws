@@ -15,7 +15,7 @@ import { handler as visionLambda } from "../src/handlers/vision";
 import { DiagnosisArtifactSchema, diagnosisKey, logsKey, RetrievalArtifactSchema, retrievalKey, VisionArtifactSchema, visionKey } from "../src/pipeline/artifacts";
 import { diagnoseHandler, retrieveHandler, runPipeline, verifyHandler, visionHandler } from "../src/pipeline/run";
 import { clearIndexCache } from "../src/rag/index-loader";
-import { getJson, getText } from "../src/runtime/store";
+import { getJson, getText, putJson } from "../src/runtime/store";
 import { emfRecords, LOGS, makeDeps, SCREENSHOT_KEY, seedIncident, seedIndex, type TestDeps } from "./helpers";
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
@@ -164,6 +164,17 @@ describe("retrieve stage", () => {
     expect(deps.store.reads.filter((key) => key === "runbooks-index.json")).toHaveLength(1);
   });
 
+  it("reads the index again after a new ingest", async () => {
+    const { deps, state } = await ready();
+    await seedIndex(deps);
+    const handler = retrieveHandler(() => deps);
+    await handler(state);
+    const index = (await getJson(deps.store, "runbooks-index.json")) as { documents: unknown[] };
+    await putJson(deps.store, "runbooks-index.json", { ...index, documents: index.documents.slice(0, 2) });
+    await handler(state);
+    expect(RetrievalArtifactSchema.parse(await getJson(deps.store, retrievalKey(state))).retrieved).toHaveLength(2);
+  });
+
   it("continues without postmortems when there is no index", async () => {
     const { deps, state } = await ready();
     await retrieveHandler(() => deps)(state);
@@ -212,6 +223,40 @@ describe("diagnose stage", () => {
     const emf = emfRecords(deps).at(-1)!;
     expect(emf).toHaveProperty("ConverseMs");
     expect(emf.Tokens).toBeGreaterThan(0);
+  });
+});
+
+describe("truncated model output", () => {
+  it("fails the run instead of reporting insufficient evidence", async () => {
+    const base = recordingBedrock(() => '{"status":"DIAGNOSED","summary":"orders-');
+    const port = Object.assign(Object.create(base.port) as typeof base.port, {
+      converse: async (input: Parameters<typeof base.port.converse>[0]) => ({
+        ...(await base.port.converse(input)),
+        stopReason: "max_tokens" as const,
+      }),
+    });
+    const deps = makeDeps({ bedrock: port, config: base.port.config });
+    const state = await seedIncident(deps, { title: "Checkout requests timing out", logs: LOGS });
+    await visionHandler(() => deps)(state);
+    await retrieveHandler(() => deps)(state);
+    await expect(diagnoseHandler(() => deps)(state)).rejects.toMatchObject({ name: "ModelOutputTruncatedError" });
+    expect(base.calls[0]!.maxTokens).toBe(4_096);
+  });
+});
+
+describe("secrets in evidence", () => {
+  it("never reach the model, and line numbers do not move", async () => {
+    const { port, calls } = recordingBedrock(() => '{"status":"INSUFFICIENT_EVIDENCE"}');
+    const deps = makeDeps({ bedrock: port, config: port.config });
+    const logs = `${LOGS}\n2026-11-03T10:15:05.000Z ERROR checkout-api connect postgres://app:hunter2@orders-db failed`;
+    const state = await seedIncident(deps, { title: "t", description: "ask ops@example.com", logs });
+    await runPipeline(deps, state);
+    const sent = JSON.stringify(calls);
+    expect(sent).not.toContain("hunter2");
+    expect(sent).not.toContain("ops@example.com");
+    const stored = new TextDecoder().decode(await deps.store.get(logsKey(state)));
+    expect(stored.split("\n")).toHaveLength(logs.split("\n").length);
+    expect(stored).not.toContain("hunter2");
   });
 });
 
