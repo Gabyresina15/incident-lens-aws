@@ -13,6 +13,12 @@ import {
 
 const POLL_INTERVAL_MS = 2_000;
 const POLL_TIMEOUT_MS = 6 * 60 * 1000;
+/** Consecutive failed polls tolerated before giving up (waits of 2, 4, 8, 16 and 16 s between them). */
+const MAX_POLL_FAILURES = 6;
+const MAX_BACKOFF_MS = 16_000;
+
+/** A run that was just created may not be readable yet, and throttling or a 5xx passes. */
+const isTransientStatus = (status: number) => status === 404 || status === 408 || status === 429 || status >= 500;
 
 export function getConfiguredApiBaseUrl(): string {
   const raw = import.meta.env.VITE_API_BASE_URL;
@@ -120,12 +126,12 @@ const mapImageMimeType = (file: File): UploadRequest["contentType"] => {
 
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
-    const timer = window.setTimeout(() => {
+    const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
       resolve();
     }, ms);
     const onAbort = () => {
-      window.clearTimeout(timer);
+      clearTimeout(timer);
       reject(new DOMException("Aborted", "AbortError"));
     };
     signal?.addEventListener("abort", onAbort, { once: true });
@@ -221,6 +227,7 @@ export async function runLiveAnalysis(opts: SubmitLiveOptions): Promise<Incident
     throw new Error(`El pipeline falló al iniciar (${created.incidentId}).`);
   }
 
+  let failures = 0;
   while (true) {
     if (signal?.aborted) {
       throw new DOMException("Aborted", "AbortError");
@@ -234,10 +241,31 @@ export async function runLiveAnalysis(opts: SubmitLiveOptions): Promise<Incident
       phase: "POLLING",
       incidentId: created.incidentId,
       elapsedMs,
-      message: "Consultando diagnóstico verificado…",
+      message:
+        failures === 0
+          ? "Consultando diagnóstico verificado…"
+          : `Reintentando la consulta del diagnóstico (${failures}/${MAX_POLL_FAILURES - 1})…`,
     });
 
-    const getRes = await fetch(`${baseUrl}/incidents/${created.incidentId}`, { signal });
+    let getRes: Response | undefined;
+    try {
+      getRes = await fetch(`${baseUrl}/incidents/${created.incidentId}`, { signal });
+    } catch (err) {
+      // fetch rejects with TypeError on network failures; anything else (an abort) is final.
+      if (signal?.aborted || !(err instanceof TypeError)) throw err;
+    }
+    if (!getRes || isTransientStatus(getRes.status)) {
+      failures += 1;
+      if (failures >= MAX_POLL_FAILURES) {
+        const cause = getRes ? `HTTP ${getRes.status}` : "error de red";
+        throw new Error(
+          `No se pudo consultar ${created.incidentId} tras ${failures} intentos (${cause}).`,
+        );
+      }
+      await sleep(Math.min(POLL_INTERVAL_MS * 2 ** (failures - 1), MAX_BACKOFF_MS), signal);
+      continue;
+    }
+    failures = 0;
     if (!getRes.ok) {
       const errText = await getRes.text().catch(() => "");
       throw new Error(`Error en GET /incidents/${created.incidentId} (${getRes.status}): ${errText || getRes.statusText}`);
