@@ -2,6 +2,12 @@
 
 **Copiloto serverless de triage de incidentes en producción**, con grafo causal respaldado por citas verificables, RAG híbrido y abstención segura.
 
+> **☁️ AWS en producción (`us-east-2`)** · definido con AWS CDK en [`infra/`](infra/lib/incident-lens-stack.ts)
+>
+> **Amazon S3** (sitio web y artefactos) · **API Gateway** HTTP API · **AWS Lambda** (5 funciones) · **Step Functions** Express · **DynamoDB** on-demand · **Secrets Manager** · **CloudWatch** (logs, métricas EMF, dashboard y alarma) · **X-Ray** · **SNS** · **AWS Budgets** · **IAM** (un rol por función)
+>
+> **Amazon Bedrock** está implementado y testeado ([provider](packages/backend/src/bedrock/aws-bedrock-port.ts) + [tests](packages/backend/test/bedrock.test.ts) con cliente simulado), pero el acceso de la cuenta está pendiente (caso de AWS Support). Por eso el LLM en vivo es **Gemini**, externo a AWS, con la API key en Secrets Manager.
+
 [![CI](https://github.com/Gabyresina15/incident-lens-aws/actions/workflows/ci.yml/badge.svg)](https://github.com/Gabyresina15/incident-lens-aws/actions/workflows/ci.yml)
 ![Node 22](https://img.shields.io/badge/Node.js-22-339933)
 ![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6)
@@ -9,7 +15,7 @@
 
 - 🌐 **App desplegada en AWS (`us-east-2`):** http://incidentlens-spabucket48e1059f-dqqr1abbztwn.s3-website.us-east-2.amazonaws.com/
 
-> 🎥 **Video Demo:** *(agregar link antes de la entrega final)*
+> 🎥 **Video Demo:** VIDEO_URL
 
 **Hackathon AWS desde Cero (Código Facilito)** · Reto 5: Productividad laboral · Equipo Individual **F762**
 
@@ -164,7 +170,11 @@ Fuente: [`evals/report.live.md`](evals/report.live.md). El pipeline corre en la 
 
 ### Ejecuciones en vivo contra la API en `us-east-2`
 
-Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor con una versión anterior del pipeline; no se reproducen desde el repositorio.
+Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor; no se reproducen desde el repositorio.
+
+**Versión actual (14/12/2026):** las corridas en vivo midieron **8,4 s** y **17 s**.
+
+**Versión anterior del pipeline** (se conserva como referencia):
 
 | | Incidente #1: Checkout / PaymentsDB 504 | Incidente #2: logs insuficientes o ambiguos |
 | --- | --- | --- |
@@ -179,6 +189,9 @@ Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor con una ver
 
 ## Limitaciones conocidas
 
+- **Idiomas mezclados:** la UI está en español y el modelo responde en inglés.
+- **Recuperación RAG:** en algunos casos puede devolver 0 postmortems (en investigación).
+- **Ejemplo inicial:** el chip de modelo que muestra (un ID de Amazon Nova) es ilustrativo; no es el modelo que corre en vivo.
 - **La API no tiene autenticación.** El throttling y los topes diarios acotan el costo, no el acceso: cualquiera puede agotar el cupo del día.
 - **Una cita literal no prueba causalidad:** `Verify` comprueba que el texto citado existe, no que sustente la conclusión.
 - **Solo lectura no es inocuo:** un `get-*` puede mostrar configuración o datos sensibles (por ejemplo, variables de entorno de una Lambda). La lista rechaza las operaciones conocidas que entregan credenciales o secretos, pero conviene revisar cada comando. No admite `kubectl`: el contrato solo acepta comandos `aws`. Reglas: [`command-policy.ts`](packages/backend/src/pipeline/command-policy.ts).
