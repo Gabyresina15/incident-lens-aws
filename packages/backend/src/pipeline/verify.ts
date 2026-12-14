@@ -23,7 +23,7 @@ import {
 } from "@incidentlens/contracts";
 import { z } from "zod";
 import { intEnv } from "../env";
-import { MAX_FIELD_CHARS, parseLogs, sha256Hex, splitLines } from "../logs/parser";
+import { MAX_FIELD_CHARS, parseLogLine, parseLogs, sha256Hex, splitLines } from "../logs/parser";
 import type { PipelineDeps } from "../runtime/deps";
 import { getJson, getText, putJson } from "../runtime/store";
 import {
@@ -38,6 +38,7 @@ import {
 import { isReadOnlyCommand } from "./command-policy";
 import { loadInput } from "./input";
 import { extractJsonObject } from "./json";
+import { showsMechanism } from "./mechanism";
 
 export const DEFAULT_MIN_VERIFIED_CITATIONS = 2;
 /** Shorter quotes match almost anything, so they prove nothing. */
@@ -233,6 +234,16 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
           ? "the root cause is not backed by any log line"
           : "a screenshot alone cannot back a root cause; add the log lines",
       );
+    }
+    const rootLines = citations.flatMap((c) =>
+      c.sourceType === "LOG" && root.citationIds.includes(c.id) ? [rawLines[c.lineNumber - 1] ?? ""] : [],
+    );
+    if (rootLines.length > 0) {
+      const services = new Set(rawLines.flatMap((line, i) => parseLogLine(i + 1, line).service ?? []));
+      // A postmortem can suggest what causes a symptom; only today's logs can show that it did.
+      if (!rootLines.some((line) => showsMechanism(line, params.input.title, services))) {
+        reasons.push("the root cause cites only symptoms (status codes, timeouts, latency), not what caused them");
+      }
     }
     if (confidence < MIN_CONFIDENCE) reasons.push(`confidence ${confidence} is below ${MIN_CONFIDENCE}`);
   }

@@ -13,7 +13,9 @@ import { handler as retrieveLambda } from "../src/handlers/retrieve";
 import { handler as verifyLambda } from "../src/handlers/verify";
 import { handler as visionLambda } from "../src/handlers/vision";
 import { DiagnosisArtifactSchema, diagnosisKey, logsKey, RetrievalArtifactSchema, retrievalKey, VisionArtifactSchema, visionKey } from "../src/pipeline/artifacts";
+import { runRetrieve } from "../src/pipeline/retrieve";
 import { diagnoseHandler, retrieveHandler, runPipeline, verifyHandler, visionHandler } from "../src/pipeline/run";
+import { runVision } from "../src/pipeline/vision";
 import { clearIndexCache } from "../src/rag/index-loader";
 import { getJson, getText, putJson } from "../src/runtime/store";
 import { emfRecords, LOGS, makeDeps, SCREENSHOT_KEY, seedIncident, seedIndex, type TestDeps } from "./helpers";
@@ -194,6 +196,34 @@ describe("retrieve stage", () => {
     const artifact = RetrievalArtifactSchema.parse(await getJson(deps.store, retrievalKey(state)));
     expect(artifact.retrieval).toBe("LEXICAL_ONLY");
     expect(artifact.retrieved[0]!.id).toBe("PM-1");
+  });
+
+  it("searches unlevelled lines too, so a Spanish title alone does not come back empty", async () => {
+    const deps = makeDeps();
+    await seedIndex(deps);
+    // Lexical only: with vectors every postmortem ranks, so the gap only shows without them.
+    deps.bedrock = {
+      converse: deps.bedrock.converse.bind(deps.bedrock),
+      embed: async () => {
+        throw new Error("quota");
+      },
+    };
+    const logs = [
+      "2026-11-03T10:15:00Z SessionsTable ProvisionedThroughputExceededException: DynamoDB write throttled",
+      "2026-11-03T10:15:01Z AuthService request failed",
+    ].join("\n");
+    const state = await seedIncident(deps, { title: "Errores intermitentes en sesiones", logs });
+    await runVision(deps, state);
+    const artifact = await runRetrieve(deps, state);
+
+    expect(artifact.evidence.every((line) => line.level === "UNKNOWN")).toBe(true);
+    expect(artifact.retrieval).toBe("LEXICAL_ONLY");
+    expect(artifact.retrieved[0]?.title).toMatch(/dynamodb/i);
+    const events = deps.logged.map((line) => JSON.parse(line) as Record<string, unknown>).filter((e) => e.level);
+    expect(events).toEqual([
+      expect.objectContaining({ message: "query embedding failed; using lexical search only", incidentId: state.incidentId }),
+      expect.objectContaining({ message: "retrieval finished", incidentId: state.incidentId, retrieval: "LEXICAL_ONLY" }),
+    ]);
   });
 
   it("does not compare vectors from a different embedding model", async () => {

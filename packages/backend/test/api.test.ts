@@ -195,6 +195,28 @@ describe("upload cap", () => {
   });
 });
 
+describe("result cache and the verifier rules", () => {
+  it("changes the cache key with the mechanism rule, so an old false diagnosis is not served again", async () => {
+    const input = { title: "Checkout down", logs: LOGS };
+    const current = makeDeps();
+    await request(current, "POST /incidents", input);
+
+    vi.resetModules();
+    vi.doMock("../src/pipeline/mechanism", () => ({ MECHANISM_RULE_VERSION: 0 }));
+    const { createApiHandler: previousRule } = await import("../src/handlers/api");
+    const previous = makeDeps();
+    await previousRule(() => previous)({
+      routeKey: "POST /incidents",
+      body: JSON.stringify(input),
+      isBase64Encoded: false,
+    } as unknown as APIGatewayProxyEventV2);
+    vi.doUnmock("../src/pipeline/mechanism");
+    vi.resetModules();
+
+    expect(current.executions[0]!.cacheKey).not.toBe(previous.executions[0]!.cacheKey);
+  });
+});
+
 describe("result cache and the runbook index", () => {
   it("misses the cache after the index changes", async () => {
     const deps = makeDeps();

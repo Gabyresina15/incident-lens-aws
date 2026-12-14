@@ -22,6 +22,7 @@ import { traced } from "../observability/xray";
 import { RULES_VERSION } from "../pipeline/command-policy";
 import { reserveLiveCalls, reserveUpload } from "../pipeline/daily-cap";
 import { TRUNCATED_ERROR_NAME } from "../pipeline/errors";
+import { MECHANISM_RULE_VERSION } from "../pipeline/mechanism";
 import { PROMPT_VERSION } from "../pipeline/prompts";
 import { type ApiDeps, getDeps } from "../runtime/deps";
 import { getJson, putJson } from "../runtime/store";
@@ -76,7 +77,7 @@ async function computeCacheKey(deps: ApiDeps, input: IncidentInput): Promise<str
   const { modelId, embedModelId } = deps.config;
   const { logsKey, screenshotKey, title, service, description, logs } = input;
   const indexVersion = (await deps.store.version(process.env.RUNBOOKS_INDEX_KEY || RUNBOOKS_INDEX_KEY)) ?? "none";
-  const pipeline = [RULES_VERSION, PROMPT_VERSION, indexVersion, modelId, embedModelId];
+  const pipeline = [RULES_VERSION, MECHANISM_RULE_VERSION, PROMPT_VERSION, indexVersion, modelId, embedModelId];
   hash.update(JSON.stringify([...pipeline, title, service, description, logs]));
   for (const key of [logsKey, screenshotKey]) {
     if (!key) {

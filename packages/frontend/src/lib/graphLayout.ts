@@ -6,6 +6,12 @@ export interface PositionedNode {
   y: number;
 }
 
+export const NODE_WIDTH = 238;
+export const NODE_HEIGHT = 114;
+/** Low enough for long chains to fit whole; the reader can zoom back in. */
+export const MIN_ZOOM = 0.2;
+export const FIT_VIEW_OPTIONS = { padding: 0.14, minZoom: MIN_ZOOM, maxZoom: 1.2 };
+
 /**
  * Computes a deterministic left-to-right topological DAG layout for CausalGraph.
  * Node width is 238px -> 382px column spacing leaves 144px clear gap for centered edge pills.
