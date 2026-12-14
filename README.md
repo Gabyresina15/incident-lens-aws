@@ -172,7 +172,7 @@ Fuente: [`evals/report.live.md`](evals/report.live.md). El pipeline corre en la 
 
 Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor; no se reproducen desde el repositorio.
 
-**Versión actual (14/12/2026):** las corridas en vivo midieron **8,4 s** y **17 s**.
+**Versión actual (14/12/2026):** las corridas en vivo tardaron entre 7,5 s y 17 s.
 
 **Versión anterior del pipeline** (se conserva como referencia):
 
