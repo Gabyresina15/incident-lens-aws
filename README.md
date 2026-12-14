@@ -23,6 +23,8 @@
 
 Ante un incidente en producción, un equipo SRE/DevOps tiene que cruzar logs, gráficas de alarmas y postmortems dispersos. Estimamos que eso puede llevar de 15 a 45 minutos (es una estimación, no una medición de este proyecto). Un copiloto LLM genérico puede además inventar causas raíz o sugerir comandos peligrosos.
 
+**Impacto estimado:** las corridas en vivo del 14/12 tardaron entre 7,5 y 17 s, frente a un triage manual que estimamos en 15–45 minutos. Es una estimación, no una medición: no cronometramos a una persona con los mismos casos, y el resultado sigue necesitando revisión humana.
+
 ## Qué hace IncidentLens
 
 - **Entrada multimodal:** logs y, opcionalmente, una captura de alarmas (PNG, JPEG o WEBP). La captura suma contexto; sin líneas de log no hay diagnóstico.
@@ -31,7 +33,43 @@ Ante un incidente en producción, un equipo SRE/DevOps tiene que cruzar logs, gr
 - **Redacción antes del modelo:** claves, tokens, contraseñas y e-mails de formatos conocidos se reemplazan en los logs sin mover los números de línea.
 - **Abstención explícita:** si la evidencia no alcanza, responde `INSUFFICIENT_EVIDENCE` en lugar de adivinar.
 
-**Probarlo:** los tres botones bajo el rótulo *Ejemplo ilustrativo* (Checkout / DB 504, Auth / 429 Spike y Abstention Case) muestran ejemplos ilustrativos escritos a mano ([`corpus/demos/`](corpus/demos/)): no son corridas del modelo. Sus tiempos y tokens no son mediciones, y su runbook puede incluir un paso que modifica recursos, que un análisis real hoy descartaría. Para un análisis real, tocá **Analizar incidente en vivo**, pegá tus logs y confirmá con **Ejecutar análisis en vivo**. Usá solo datos de prueba.
+**Probarlo:** los tres botones bajo el rótulo *Ejemplo ilustrativo* (Checkout / DB 504, Auth / 429 Spike y Abstention Case) muestran ejemplos ilustrativos escritos a mano ([`corpus/demos/`](corpus/demos/)): no son corridas del modelo. Sus tiempos y tokens no son mediciones, y su runbook puede incluir un paso que modifica recursos, que un análisis real hoy descartaría. Para un análisis real, seguí [Probalo en 1 minuto](#probalo-en-1-minuto).
+
+## Probalo en 1 minuto
+
+1. Abrí la [app desplegada](http://incidentlens-spabucket48e1059f-dqqr1abbztwn.s3-website.us-east-2.amazonaws.com/). Arranca mostrando un ejemplo ilustrativo.
+2. Tocá **Analizar incidente en vivo**, escribí el título, pegá las líneas de log y confirmá con **Ejecutar análisis en vivo**.
+3. Probá los dos casos. **Cambiá el título entre corridas:** un caso ya diagnosticado con los mismos datos vuelve desde la caché, sin ejecutar el pipeline.
+
+**Caso que diagnostica** · título: `Users cannot log in` · fuente: [`evals/golden.jsonl`](evals/golden.jsonl), línea 3 (`clear-03`)
+
+```text
+2026-11-03T13:43:00.353Z INFO cart-api GET /cart 200 41ms
+2026-11-03T13:43:01.394Z INFO deploy-agent heartbeat ok
+2026-11-03T13:43:02.310Z INFO cart-api GET /cart 200 41ms
+2026-11-03T13:43:03.989Z ERROR auth-service TLS handshake failed: certificate has expired (notAfter=2026-11-02T23:59:59Z)
+2026-11-03T13:43:05.516Z INFO search-service reindex batch completed in 812ms
+2026-11-03T13:43:05.669Z ERROR auth-service listener :8443 rejected 214 connections: x509 certificate expired
+2026-11-03T13:43:06.753Z INFO health-check all targets healthy
+2026-11-03T13:43:08.636Z ERROR web-bff token validation failed calling auth-service: x509: certificate has expired or is not yet valid
+2026-11-03T13:43:09.696Z ERROR web-bff POST /login returned 502
+2026-11-03T13:43:11.899Z INFO checkout-api GET /health 200 3ms
+```
+
+**Caso que se abstiene** (hay síntomas, pero no la causa) · título: `Gateway returning 504` · fuente: [`evals/golden.jsonl`](evals/golden.jsonl), línea 29 (`abstain-06`)
+
+```text
+2026-11-03T12:01:01.738Z INFO search-service reindex batch completed in 812ms
+2026-11-03T12:01:03.318Z INFO checkout-api GET /health 200 3ms
+2026-11-03T12:01:03.369Z ERROR api-gateway POST /checkout status=504 integrationLatencyMs=29001
+2026-11-03T12:01:04.774Z DEBUG metrics-agent flushed 120 datapoints
+2026-11-03T12:01:05.209Z ERROR api-gateway GET /cart status=504 integrationLatencyMs=29000
+2026-11-03T12:01:07.671Z INFO cart-api GET /cart 200 41ms
+2026-11-03T12:01:08.532Z ERROR api-gateway POST /orders status=504 integrationLatencyMs=29002
+2026-11-03T12:01:09.036Z INFO cart-api GET /cart 200 41ms
+```
+
+Se espera `DIAGNOSED` e `INSUFFICIENT_EVIDENCE`, como en el [reporte de evaluación](evals/report.live.md). Ese reporte corre en local con un corpus de 12 postmortems y la app usa 40, así que el resultado en vivo puede variar. Usá solo datos de prueba.
 
 ## Arquitectura
 
@@ -118,6 +156,12 @@ flowchart TD
 ```
 
 `Verify` se abstiene si el modelo no encontró causa raíz, si no hay logs ni captura legible, si la causa raíz no tiene al menos una cita verificada de un log (una captura o un postmortem viejo no alcanzan), si quedan menos de 2 citas verificadas o si la confianza es menor a 0,3. Una cita que es solo un timestamp o un nivel de log no cuenta. Si la respuesta del modelo se corta por el límite de tokens, el análisis termina como `FAILED` con ese motivo, no como falta de evidencia. Código: [`packages/backend/src/pipeline/verify.ts`](packages/backend/src/pipeline/verify.ts).
+
+### Cómo se rechaza una cita inventada
+
+`Verify` busca cada cita del modelo, carácter por carácter, en la línea de log o en el postmortem que dice citar. Si no está, la descarta y la anota en **Audit & Hallucination Guard**.
+Los nodos, aristas y pasos que quedan sin ninguna cita verificada se eliminan; si la causa raíz pierde su respaldo en los logs, la respuesta pasa a `INSUFFICIENT_EVIDENCE`.
+El test [`verify.test.ts`, línea 87](packages/backend/test/verify.test.ts#L87) inyecta seis citas malas (parafraseada, línea equivocada, postmortem inexistente, entre otras) y comprueba que se rechazan las seis.
 
 ## Servicios AWS utilizados
 
