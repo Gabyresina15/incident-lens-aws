@@ -270,6 +270,7 @@ Detalles del pipeline y la ingesta: [`packages/backend/README.md`](packages/back
 
 ![App en vivo en AWS](docs/screenshots/app-live.png)
 
+<!--
 ### Trazas en AWS X-Ray
 
 ![Trazas en X-Ray](docs/screenshots/xray-traces.png)
@@ -277,6 +278,7 @@ Detalles del pipeline y la ingesta: [`packages/backend/README.md`](packages/back
 ### Métricas EMF en CloudWatch
 
 ![Dashboard de métricas EMF](docs/screenshots/cloudwatch-emf.png)
+-->
 
 ## Licencia
 
