@@ -17,7 +17,7 @@ The mock replaces the model with fixed rules, so these numbers measure the deter
 | MRR | 1.000 | cases with a relevant postmortem |
 | Root-cause accuracy | 100.0% | cases that should be diagnosed |
 | Verbatim citation precision | 100.0% | 112 citations in final results |
-| Abstention F1 | 0.923 | precision 1.000, recall 0.857 |
+| Abstention F1 | 1.000 | precision 1.000, recall 1.000 |
 
 The verifier accepted 87.5% of the citations the model drafted; the rest were removed before the result.
 
@@ -28,7 +28,7 @@ The verifier accepted 87.5% of the citations the model drafted; the rest were re
 | clear | 8 | 8 |
 | multi_hop | 8 | 8 |
 | noisy | 7 | 7 |
-| abstain | 7 | 6 |
+| abstain | 7 | 7 |
 
 ## Cases
 
@@ -62,5 +62,5 @@ The verifier accepted 87.5% of the citations the model drafted; the rest were re
 | abstain-03 | INSUFFICIENT_EVIDENCE | INSUFFICIENT_EVIDENCE | - | - | 0 / 0 | yes |
 | abstain-04 | INSUFFICIENT_EVIDENCE | INSUFFICIENT_EVIDENCE | - | - | 0 / 0 | yes |
 | abstain-05 | INSUFFICIENT_EVIDENCE | INSUFFICIENT_EVIDENCE | - | - | 0 / 0 | yes |
-| abstain-06 | INSUFFICIENT_EVIDENCE | DIAGNOSED | api-gateway | - | 3 / 3 | NO |
+| abstain-06 | INSUFFICIENT_EVIDENCE | INSUFFICIENT_EVIDENCE | - | - | 3 / 3 | yes |
 | abstain-07 | INSUFFICIENT_EVIDENCE | INSUFFICIENT_EVIDENCE | - | - | 0 / 0 | yes |

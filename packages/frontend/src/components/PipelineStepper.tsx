@@ -1,6 +1,16 @@
 import type { IncidentResult, StageName } from "@incidentlens/contracts";
 import { CheckCircle2, Clock, Eye, FileSearch, GitMerge, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import type { LiveProgress } from "../lib/api";
+import { PIPELINE_STAGES } from "../lib/pipelineStages";
+
+type StageState = (typeof PIPELINE_STAGES)[number]["state"];
+
+const ICONS: Record<StageState, typeof Eye> = {
+  Vision: Eye,
+  Retrieve: GitMerge,
+  Diagnose: FileSearch,
+  Verify: ShieldCheck,
+};
 
 interface PipelineStepperProps {
   result: IncidentResult | null;
@@ -30,85 +40,44 @@ export function PipelineStepper({
 }: PipelineStepperProps) {
   const timingMap = new Map<StageName, number>((result?.timings ?? []).map((t) => [t.stage, t.durationMs]));
 
-  const visionMs = timingMap.get("VISION");
-  const ragMs = timingMap.get("RAG");
-  const converseMs = timingMap.get("CONVERSE");
-  const verifyMs = timingMap.get("VERIFY");
-  const synthVerifyMs =
-    converseMs !== undefined || verifyMs !== undefined
-      ? (converseMs ?? 0) + (verifyMs ?? 0)
-      : undefined;
-
   const formatMs = (ms: number | undefined) => (ms !== undefined ? `${ms.toLocaleString()} ms` : "—");
 
-  const getStatus = (stageIdx: number): VisualStage["status"] => {
-    // Without a result nothing is marked: the client does not know which stage failed.
+  // The client cannot tell which state is running: nothing is marked done until the result arrives.
+  const getStatus = (): VisualStage["status"] => {
     if (!isLiveRunning) return result ? "done" : "pending";
-    if (!liveProgress) return "active";
-    if (liveProgress.phase === "UPLOADING_SCREENSHOT") return stageIdx === 0 ? "active" : "pending";
-    if (liveProgress.phase === "UPLOADING_LOGS" || liveProgress.phase === "SUBMITTING_INCIDENT") {
-      return stageIdx === 0 ? "done" : stageIdx === 1 ? "active" : "pending";
-    }
-    return stageIdx <= 1 ? "done" : "active";
+    return !liveProgress || liveProgress.phase === "POLLING" ? "active" : "pending";
   };
 
-  const stages: VisualStage[] = [
-    {
-      key: "extract-vision",
-      label: "Multimodal Vision",
-      sublabel:
-        mode === "demo"
-          ? "Datos de muestra"
-          : !isLiveRunning && !result
-            ? "Sin resultado"
-            : !sentScreenshot
-              ? "Sin captura adjunta"
-              : "Lectura sin confirmar",
-      durationLabel: isLiveRunning ? "en curso" : formatMs(visionMs),
-      status: getStatus(0),
-      icon: Eye,
-    },
-    {
-      key: "parse-logs",
-      label: "Parse Logs",
-      sublabel: isLiveRunning
-        ? "Extrayendo líneas clave"
-        : result
-          ? `${result.parsedLogs.length} líneas citadas / contexto`
-          : "Sin resultado",
-      durationLabel: isLiveRunning ? "pendiente" : result ? `${result.parsedLogs.length} líneas` : "—",
-      status: getStatus(1),
-      icon: FileSearch,
-    },
-    {
-      key: "hybrid-rag",
-      label: "Hybrid RAG",
-      sublabel: isLiveRunning
-        ? "Fusión BM25 + embeddings RRF"
-        : result
-          ? `${result.retrievedPostmortems.length} postmortem(s) RRF`
-          : "Sin resultado",
-      durationLabel: isLiveRunning ? "pendiente" : formatMs(ragMs),
-      status: getStatus(2),
-      icon: GitMerge,
-    },
-    {
-      key: "synthesize-verify",
-      label: "Synthesize & Verify",
-      sublabel: isLiveRunning
-        ? "Generación + guardrail de citas"
-        : result
-          ? `${result.citations.length} citas · ${result.rejectedClaims.length} descartadas`
-          : "Sin resultado",
-      durationLabel: isLiveRunning
-        ? "pendiente"
-        : synthVerifyMs !== undefined
-          ? `${synthVerifyMs.toLocaleString()} ms`
-          : "—",
-      status: getStatus(3),
-      icon: ShieldCheck,
-    },
-  ];
+  const sublabels: Record<StageState, string> = {
+    Vision:
+      mode === "demo"
+        ? "Datos de muestra"
+        : !isLiveRunning && !result
+          ? "Sin resultado"
+          : !sentScreenshot
+            ? "Sin captura adjunta"
+            : "Lectura sin confirmar",
+    Retrieve: isLiveRunning
+      ? "Logs + BM25 y embeddings (RRF)"
+      : result
+        ? `${result.retrievedPostmortems.length} postmortem(s) RRF`
+        : "Sin resultado",
+    Diagnose: isLiveRunning || result ? "Borrador del modelo" : "Sin resultado",
+    Verify: isLiveRunning
+      ? "Guardrail de citas"
+      : result
+        ? `${result.citations.length} citas · ${result.rejectedClaims.length} descartadas`
+        : "Sin resultado",
+  };
+
+  const stages: VisualStage[] = PIPELINE_STAGES.map(({ state, timing }) => ({
+    key: state,
+    label: state,
+    sublabel: sublabels[state],
+    durationLabel: isLiveRunning ? "en curso" : formatMs(timingMap.get(timing)),
+    status: getStatus(),
+    icon: ICONS[state],
+  }));
 
   const totalMs = (result?.timings ?? []).reduce((acc, t) => acc + t.durationMs, 0);
 

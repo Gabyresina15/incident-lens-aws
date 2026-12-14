@@ -25,7 +25,7 @@ import {
   Layers,
   Network,
 } from "lucide-react";
-import { layoutCausalGraph } from "../lib/graphLayout";
+import { FIT_VIEW_OPTIONS, layoutCausalGraph, MIN_ZOOM, NODE_HEIGHT, NODE_WIDTH } from "../lib/graphLayout";
 
 type CausalNodeData = {
   causalNode: CausalNode;
@@ -196,8 +196,6 @@ function CausalEdgeComponent({
 const nodeTypes = { causalService: CausalServiceNode };
 const edgeTypes = { causalEdge: CausalEdgeComponent };
 
-const FIT_VIEW_OPTIONS = { padding: 0.14, minZoom: 0.65, maxZoom: 1.2 };
-
 interface CausalGraphCanvasProps {
   incidentId: string;
   status: IncidentStatus;
@@ -223,8 +221,8 @@ export function CausalGraphCanvas({
           id: cn.id,
           type: "causalService",
           position: { x: pos.x, y: pos.y },
-          initialWidth: 238,
-          initialHeight: 114,
+          initialWidth: NODE_WIDTH,
+          initialHeight: NODE_HEIGHT,
           selected: cn.id === selectedNodeId,
           data: {
             causalNode: cn,
@@ -317,6 +315,7 @@ export function CausalGraphCanvas({
             onNodeClick={(_event, node) => onSelectNode(node.id)}
             fitView
             fitViewOptions={FIT_VIEW_OPTIONS}
+            minZoom={MIN_ZOOM}
             nodesDraggable={true}
             nodesConnectable={false}
             proOptions={{ hideAttribution: true }}
