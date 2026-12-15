@@ -249,17 +249,6 @@
         "citationIds": [
           "c-acquire"
         ]
-      },
-      {
-        "order": 3,
-        "title": "Disable nightly reconciliation rule while batching SQL",
-        "command": "aws events disable-rule --name ledger-reconciliation-nightly",
-        "readOnly": false,
-        "verified": true,
-        "citationIds": [
-          "c-update",
-          "c-pm19"
-        ]
       }
     ]
   },

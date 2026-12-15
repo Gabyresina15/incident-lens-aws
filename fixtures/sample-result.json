@@ -144,14 +144,6 @@
         "readOnly": true,
         "verified": true,
         "citationIds": ["c-acquire-timeout"]
-      },
-      {
-        "order": 3,
-        "title": "Pause the reconciliation schedule (reversible with enable-rule)",
-        "command": "aws events disable-rule --name ledger-reconciliation-nightly",
-        "readOnly": false,
-        "verified": true,
-        "citationIds": ["c-slow-update", "c-pm19"]
       }
     ]
   },

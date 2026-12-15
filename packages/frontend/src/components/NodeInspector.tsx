@@ -500,10 +500,17 @@ export function NodeInspector({
                     )}
 
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300">
-                      <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        Verificado
-                      </span>
+                      {step.readOnly ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Verificado
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-amber-300 font-medium">
+                          <ShieldAlert className="h-3.5 w-3.5" />
+                          No verificado: modifica recursos
+                        </span>
+                      )}
                       <span>·</span>
                       {step.citationIds.map((cid) => (
                         <code
