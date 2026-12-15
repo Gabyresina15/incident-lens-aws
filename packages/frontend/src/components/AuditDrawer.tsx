@@ -10,8 +10,6 @@ interface AuditDrawerProps {
   open: boolean;
   onClose: () => void;
   result: IncidentResult;
-  /** A hand-written example rather than a run. */
-  illustrative: boolean;
   alarmChartUrl?: string;
   onAddEvidenceAndReanalyze: () => void;
 }
@@ -35,7 +33,6 @@ export function AuditDrawer({
   open,
   onClose,
   result,
-  illustrative,
   alarmChartUrl,
   onAddEvidenceAndReanalyze,
 }: AuditDrawerProps) {
@@ -119,13 +116,6 @@ export function AuditDrawer({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {illustrative && (
-            <p className="rounded-xl border border-violet-500/45 bg-violet-950/30 px-3.5 py-2 text-xs text-violet-100">
-              <strong className="font-bold">Ejemplo ilustrativo:</strong> estas citas y descartes
-              no salen de una ejecución en vivo.
-            </p>
-          )}
-
           {/* Verification Counts & Metrics */}
           <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="rounded-xl border border-slate-800 bg-[#0f1623] p-3">
@@ -338,13 +328,13 @@ export function AuditDrawer({
               <div className="flex items-center gap-2 mb-2.5">
                 <Image className="h-4 w-4 text-cyan-300" />
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                  {illustrative ? "Gráfico ilustrativo" : "Captura enviada"}
+                  Captura enviada
                 </h3>
               </div>
               <div className="rounded-xl border border-slate-800 bg-[#0f1623] p-2.5 overflow-hidden">
                 <img
                   src={alarmChartUrl}
-                  alt={illustrative ? "Gráfico de alarma de muestra" : "Captura de alarma enviada"}
+                  alt="Captura de alarma enviada"
                   className="w-full h-auto rounded-lg"
                 />
               </div>

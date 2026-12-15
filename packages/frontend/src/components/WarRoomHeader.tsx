@@ -1,23 +1,21 @@
 import { Activity, Play, Radio, Sparkles, UploadCloud } from "lucide-react";
-import { DEMO_PRESETS, type DemoBundle } from "../data/demos";
+import { EXAMPLES, type Example } from "../data/examples";
 
-export type RuntimeMode = "idle" | "demo" | "live";
+export type RuntimeMode = "idle" | "live";
 
 interface WarRoomHeaderProps {
   mode: RuntimeMode;
-  activePresetId: string;
   isLiveRunning: boolean;
   apiBaseUrl: string;
-  onSelectPreset: (bundle: DemoBundle) => void;
+  onSelectExample: (example: Example) => void;
   onOpenInputModal: () => void;
 }
 
 export function WarRoomHeader({
   mode,
-  activePresetId,
   isLiveRunning,
   apiBaseUrl,
-  onSelectPreset,
+  onSelectExample,
   onOpenInputModal,
 }: WarRoomHeaderProps) {
   return (
@@ -43,50 +41,34 @@ export function WarRoomHeader({
           </div>
         </div>
 
-        {/* Demo Presets + Live Status Badge + Single Primary CTA */}
+        {/* Examples + Live Status Badge + Single Primary CTA */}
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* 3 Demo Presets Selector */}
           <nav
-            aria-label="Demos: ejemplos ilustrativos"
+            aria-label="Ejemplos con logs reales"
             className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-[#0f1623] p-1"
           >
             <span className="hidden sm:inline-flex items-center gap-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-              Ejemplo ilustrativo
+              Logs reales
             </span>
-            {DEMO_PRESETS.map((preset) => {
-              const active = mode === "demo" && activePresetId === preset.id;
-              const isAbstention = preset.result.status === "INSUFFICIENT_EVIDENCE";
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectPreset(preset)}
-                  title={`Ejemplo ilustrativo (no es una ejecución en vivo): ${preset.description}`}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
-                    active
-                      ? isAbstention
-                        ? "bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/50"
-                        : "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-500/50"
-                      : "text-slate-300 hover:bg-slate-800/80 hover:text-slate-100"
-                  }`}
-                >
-                  <Play className="h-3 w-3 shrink-0" />
-                  <span>{preset.shortLabel}</span>
-                </button>
-              );
-            })}
+            {EXAMPLES.map((example) => (
+              <button
+                key={example.id}
+                type="button"
+                disabled={isLiveRunning}
+                onClick={() => onSelectExample(example)}
+                title={`Fuente: ${example.source}`}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800/80 hover:text-slate-100 disabled:opacity-50 transition cursor-pointer"
+              >
+                <Play className="h-3 w-3 shrink-0" />
+                <span>{example.label}</span>
+              </button>
+            ))}
           </nav>
 
           {/* Honest Runtime Status Indicator (never a dead toggle) */}
           <span
-            title={
-              mode === "live"
-                ? `Análisis contra la API Live (${apiBaseUrl})`
-                : mode === "demo"
-                  ? "Ejemplo ilustrativo escrito a mano, sin llamadas de red"
-                  : "Todavía no se ejecutó ningún análisis"
-            }
+            title={mode === "live" ? `Análisis contra la API Live (${apiBaseUrl})` : "Todavía no se ejecutó ningún análisis"}
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
               isLiveRunning
                 ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200"
@@ -104,7 +86,7 @@ export function WarRoomHeader({
                     : "text-slate-400"
               }`}
             />
-            {isLiveRunning ? "Live · Analizando" : mode === "live" ? "Modo Live" : mode === "demo" ? "Modo Demo" : "Sin análisis"}
+            {isLiveRunning ? "Live · Analizando" : mode === "live" ? "Modo Live" : "Sin análisis"}
           </span>
 
           {/* Single Primary CTA */}

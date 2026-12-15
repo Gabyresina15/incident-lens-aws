@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import { IncidentResultSchema, normalizedRrf } from "../src/index";
 
 const fixture: unknown = JSON.parse(
-  readFileSync(new URL("../../../fixtures/sample-result.json", import.meta.url), "utf8"),
+  readFileSync(new URL("./data/incident-result.json", import.meta.url), "utf8"),
 );
 const load = () => IncidentResultSchema.parse(structuredClone(fixture));
 
-describe("fixtures/sample-result.json", () => {
+describe("contract test data", () => {
   it("is a valid IncidentResult", () => {
     expect(() => load()).not.toThrow();
   });

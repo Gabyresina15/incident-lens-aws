@@ -1,20 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { MAX_UPLOAD_BYTES } from "@incidentlens/contracts";
-import { FileUp, ImagePlus, Sparkles, UploadCloud, X } from "lucide-react";
-import { DEMO_PRESETS, type DemoBundle } from "../data/demos";
-
-const QUICK_SAMPLE_LOGS = `2026-12-10T14:02:03.118Z INFO PaymentsDB [req-01] process 4121 still waiting for ShareLock on transaction 88213 after 1000.092 ms
-2026-12-10T14:02:41.530Z INFO PaymentsDB [req-02] duration: 38214.771 ms  statement: UPDATE ledger_entries SET reconciled = true WHERE batch_date = '2026-12-09'
-2026-12-10T14:03:05.902Z FATAL PaymentsDB [req-03] remaining connection slots are reserved for roles with the SUPERUSER attribute
-2026-12-10T14:03:09.244Z ERROR CheckoutLambda [req-04] ConnectionAcquireTimeout: could not acquire a connection to payments-db after 5000ms (pool size=10, waiting=37)
-2026-12-10T14:03:27.901Z ERROR CheckoutLambda [req-05] Task timed out after 29.00 seconds
-2026-12-10T14:03:28.012Z ERROR API-GW [req-06] POST /checkout status=504 integrationLatencyMs=29001 responseLatencyMs=29012`;
+import { FileUp, ImagePlus, UploadCloud, X } from "lucide-react";
 
 export interface ModalPrefill {
   nonce: number;
   title: string;
   service: string;
   inlineLogs: string;
+  /** Where the prefilled lines come from, shown while they are unedited. */
+  source?: string;
+  screenshotUrl?: string;
 }
 
 interface InputBarModalProps {
@@ -30,8 +25,6 @@ interface InputBarModalProps {
     logFile?: File;
     screenshotFile?: File;
   }) => void;
-  /** Without a live API nothing is analysed: an example is shown, untouched by what was typed. */
-  onShowExample: (bundle: DemoBundle) => void;
 }
 
 export function InputBarModal({
@@ -40,7 +33,6 @@ export function InputBarModal({
   prefill,
   onCloseModal,
   onSubmitLive,
-  onShowExample,
 }: InputBarModalProps) {
   const [title, setTitle] = useState("");
   const [service, setService] = useState("");
@@ -50,6 +42,8 @@ export function InputBarModal({
   const [screenshotFile, setScreenshotFile] = useState<File | undefined>(undefined);
   const [screenshotPreview, setScreenshotPreview] = useState<string | undefined>(undefined);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const [loadingScreenshot, setLoadingScreenshot] = useState(false);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
   const logsTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -66,6 +60,31 @@ export function InputBarModal({
     setScreenshotFile(undefined);
     setScreenshotPreview(undefined);
     setFormError(null);
+    setLoadingScreenshot(false);
+
+    const url = prefill?.screenshotUrl;
+    if (!url) return;
+    let stale = false;
+    setLoadingScreenshot(true);
+    fetch(url)
+      .then((res) => {
+        if (!res.ok) throw new Error(String(res.status));
+        return res.blob();
+      })
+      .then((blob) => {
+        if (stale) return;
+        setScreenshotFile(new File([blob], "cloudwatch-emf.png", { type: "image/png" }));
+        setScreenshotPreview(URL.createObjectURL(blob));
+      })
+      .catch(() => {
+        if (!stale) setFormError("No se pudo cargar la captura del ejemplo; podés analizar solo los logs.");
+      })
+      .finally(() => {
+        if (!stale) setLoadingScreenshot(false);
+      });
+    return () => {
+      stale = true;
+    };
   }, [prefill]);
 
   useEffect(() => {
@@ -121,27 +140,11 @@ export function InputBarModal({
       return;
     }
 
-    if (hasLiveApi) {
-      onSubmitLive({
-        title,
-        service,
-        description,
-        inlineLogs,
-        logFile,
-        screenshotFile,
-      });
-      onCloseModal();
+    if (!hasLiveApi) {
+      setFormError("No hay API configurada (VITE_API_BASE_URL): no se puede analizar.");
       return;
     }
-
-    const lower = `${title} ${service} ${inlineLogs}`.toLowerCase();
-    const matched =
-      lower.includes("auth") || lower.includes("429") || lower.includes("dynamo")
-        ? DEMO_PRESETS[1]!
-        : lower.includes("502") || lower.includes("truncat") || lower.includes("insufficient")
-          ? DEMO_PRESETS[2]!
-          : DEMO_PRESETS[0]!;
-    onShowExample(matched);
+    onSubmitLive({ title, service, description, inlineLogs, logFile, screenshotFile });
     onCloseModal();
   };
 
@@ -161,14 +164,10 @@ export function InputBarModal({
         <div className="flex items-start justify-between gap-4 border-b border-slate-800 px-5 py-4">
           <div>
             <h2 id="upload-modal-title" className="text-base font-bold text-slate-100">
-              {hasLiveApi
-                ? "Analizar incidente en vivo (Pipeline AWS)"
-                : "Ver un ejemplo ilustrativo (sin API configurada)"}
+              Analizar incidente en vivo (Pipeline AWS)
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              {hasLiveApi
-                ? "Carga directa segura vía S3 Presigned URL → AWS Step Functions (us-east-2)"
-                : "Tus datos no se analizan: se muestra un ejemplo escrito a mano (configurá VITE_API_BASE_URL para usar AWS Live)."}
+              Carga directa segura vía S3 Presigned URL → AWS Step Functions (us-east-2)
             </p>
           </div>
           <button
@@ -272,12 +271,19 @@ export function InputBarModal({
           </div>
 
           {screenshotPreview && (
-            <div className="rounded-lg border border-slate-800 bg-slate-900 p-2">
+            <div className="rounded-lg border border-slate-800 bg-slate-900 p-2 text-center">
               <img
                 src={screenshotPreview}
                 alt="Vista previa de captura adjunta"
                 className="max-h-32 w-auto mx-auto rounded"
               />
+              <button
+                type="button"
+                onClick={() => handleFilePick(undefined, "screenshot")}
+                className="mt-1 text-[11px] text-cyan-300 hover:text-cyan-200 cursor-pointer"
+              >
+                Quitar captura
+              </button>
             </div>
           )}
 
@@ -286,15 +292,10 @@ export function InputBarModal({
               <label htmlFor="inc-inline-logs" className="text-xs font-semibold text-slate-200">
                 Líneas de log * (pegalas acá o subí un archivo)
               </label>
-              <button
-                type="button"
-                onClick={() => setInlineLogs(QUICK_SAMPLE_LOGS)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-300 hover:text-cyan-200 cursor-pointer"
-              >
-                <Sparkles className="h-3 w-3" />
-                Rellenar logs de ejemplo
-              </button>
             </div>
+            {prefill?.source && inlineLogs === prefill.inlineLogs && (
+              <p className="mb-1.5 text-[11px] text-cyan-200">Fuente: {prefill.source}</p>
+            )}
             <textarea
               ref={logsTextareaRef}
               id="inc-inline-logs"
@@ -325,12 +326,12 @@ export function InputBarModal({
             </button>
             <button
               type="submit"
-              disabled={!hasLogs}
+              disabled={!hasLogs || loadingScreenshot}
               aria-describedby="inc-log-rule"
               className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-cyan-400"
             >
               <UploadCloud className="h-4 w-4" />
-              {hasLiveApi ? "Ejecutar análisis en vivo" : "Ver ejemplo ilustrativo"}
+              Ejecutar análisis en vivo
             </button>
           </div>
         </form>

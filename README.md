@@ -33,43 +33,21 @@ Ante un incidente en producción, un equipo SRE/DevOps tiene que cruzar logs, gr
 - **Redacción antes del modelo:** claves, tokens, contraseñas y e-mails de formatos conocidos se reemplazan en los logs sin mover los números de línea.
 - **Abstención explícita:** si la evidencia no alcanza, responde `INSUFFICIENT_EVIDENCE` en lugar de adivinar.
 
-**Ejemplos:** los tres botones bajo el rótulo *Ejemplo ilustrativo* (Checkout / DB 504, Auth / 429 Spike y Abstention Case) muestran ejemplos ilustrativos escritos a mano ([`corpus/demos/`](corpus/demos/)): no son corridas del modelo. Sus tiempos no son mediciones. Para un análisis real, seguí [Probalo en 1 minuto](#probalo-en-1-minuto).
-
 ## Probalo en 1 minuto
 
-1. Abrí la [app desplegada](http://incidentlens-spabucket48e1059f-dqqr1abbztwn.s3-website.us-east-2.amazonaws.com/). Arranca vacía: con **Probar con logs reales** se abre el formulario ya completado con el primer caso de abajo.
-2. Tocá **Analizar incidente en vivo**, escribí el título, pegá las líneas de log y confirmá con **Ejecutar análisis en vivo**.
-3. Probá los dos casos. **Cambiá el título entre corridas:** un caso ya diagnosticado con los mismos datos vuelve desde la caché, sin ejecutar el pipeline.
+1. Abrí la [app desplegada](http://incidentlens-spabucket48e1059f-dqqr1abbztwn.s3-website.us-east-2.amazonaws.com/). Arranca vacía: no hay resultados precargados.
+2. Elegí un ejemplo con logs reales. Se completa el formulario; confirmá con **Ejecutar análisis en vivo**. También podés pegar tus propios logs con **Analizar incidente en vivo**.
+3. **Cambiá el título entre corridas:** un caso ya diagnosticado con los mismos datos vuelve desde la caché, sin ejecutar el pipeline.
 
-**Caso que diagnostica** · título: `Users cannot log in` · fuente: [`evals/golden.jsonl`](evals/golden.jsonl), línea 3 (`clear-03`)
+El resultado lo produce el modelo en cada corrida, así que puede variar. No envíes datos sensibles.
 
-```text
-2026-11-03T13:43:00.353Z INFO cart-api GET /cart 200 41ms
-2026-11-03T13:43:01.394Z INFO deploy-agent heartbeat ok
-2026-11-03T13:43:02.310Z INFO cart-api GET /cart 200 41ms
-2026-11-03T13:43:03.989Z ERROR auth-service TLS handshake failed: certificate has expired (notAfter=2026-11-02T23:59:59Z)
-2026-11-03T13:43:05.516Z INFO search-service reindex batch completed in 812ms
-2026-11-03T13:43:05.669Z ERROR auth-service listener :8443 rejected 214 connections: x509 certificate expired
-2026-11-03T13:43:06.753Z INFO health-check all targets healthy
-2026-11-03T13:43:08.636Z ERROR web-bff token validation failed calling auth-service: x509: certificate has expired or is not yet valid
-2026-11-03T13:43:09.696Z ERROR web-bff POST /login returned 502
-2026-11-03T13:43:11.899Z INFO checkout-api GET /health 200 3ms
-```
+### Ejemplos y fuente de sus logs
 
-**Caso que se abstiene** (hay síntomas, pero no la causa) · título: `Gateway returning 504` · fuente: [`evals/golden.jsonl`](evals/golden.jsonl), línea 29 (`abstain-06`)
+| Ejemplo | Fuente | Qué contiene |
+|---|---|---|
+| [Latencia de la Lambda Diagnose](packages/frontend/src/data/examples/diagnose-latency.txt) | Grupo `IncidentLens-DiagnoseLogs` de este mismo stack (CloudWatch, us-east-2), leído el 15/12/2026. Captura adjunta: [métricas EMF reales](docs/screenshots/cloudwatch-emf.png) del 14/12/2026 | 24 líneas `REPORT` reales: duraciones de hasta 14.306 ms y arranques en frío |
 
-```text
-2026-11-03T12:01:01.738Z INFO search-service reindex batch completed in 812ms
-2026-11-03T12:01:03.318Z INFO checkout-api GET /health 200 3ms
-2026-11-03T12:01:03.369Z ERROR api-gateway POST /checkout status=504 integrationLatencyMs=29001
-2026-11-03T12:01:04.774Z DEBUG metrics-agent flushed 120 datapoints
-2026-11-03T12:01:05.209Z ERROR api-gateway GET /cart status=504 integrationLatencyMs=29000
-2026-11-03T12:01:07.671Z INFO cart-api GET /cart 200 41ms
-2026-11-03T12:01:08.532Z ERROR api-gateway POST /orders status=504 integrationLatencyMs=29002
-2026-11-03T12:01:09.036Z INFO cart-api GET /cart 200 41ms
-```
-
-Se espera `DIAGNOSED` e `INSUFFICIENT_EVIDENCE`, como en el [reporte de evaluación](evals/report.live.md). Ese reporte corre en local con un corpus de 12 postmortems y la app usa 40, así que el resultado en vivo puede variar. Usá solo datos de prueba.
+Son líneas de la plataforma Lambda, sin errores ni timeouts, así que no prueban una causa raíz: abstenerse es una respuesta válida para este ejemplo.
 
 ## Arquitectura
 
@@ -256,9 +234,8 @@ Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor; no se repr
 │   ├── backend/     # 5 handlers Lambda, pipeline, RAG, adaptadores LLM
 │   └── frontend/    # SPA React + Vite + React Flow
 ├── infra/           # Stack AWS CDK v2
-├── corpus/          # 40 postmortems sintéticos y 3 demos ilustrativas
-├── evals/           # 30 casos, métricas y reportes
-└── fixtures/        # IncidentResult de ejemplo
+├── corpus/          # 40 postmortems sintéticos
+└── evals/           # 30 casos, métricas y reportes
 ```
 
 ## Correr offline
@@ -270,7 +247,7 @@ npm ci
 npm run typecheck
 npm test
 npm run eval:mock                             # modelo simulado, escribe evals/report.md
-npm run dev -w @incidentlens/frontend         # UI en modo Demo
+npm run dev -w @incidentlens/frontend         # UI local (analiza solo con VITE_API_BASE_URL)
 ```
 
 ## Desplegar en AWS con CDK v2
@@ -329,6 +306,8 @@ Detalles del pipeline y la ingesta: [`packages/backend/README.md`](packages/back
 ### App en vivo
 
 ![App en vivo en AWS](docs/screenshots/app-live.png)
+
+*Captura de una versión anterior de la interfaz.*
 
 ### Mapa de servicios (AWS X-Ray)
 
