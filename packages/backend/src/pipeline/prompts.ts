@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { EVIDENCE_CLOSE, EVIDENCE_OPEN } from "../bedrock/mock";
 
 export const VISION_SYSTEM = `You read monitoring dashboards and incident screenshots for an SRE team.
-Report only what is visible. Respond with one JSON object and nothing else:
+Report only what is visible. Write "summary" and "anomalies" in Spanish; keep metric names and error messages as they appear in the image. Respond with one JSON object and nothing else:
 {"summary": string, "metrics": [{"name": string, "value": number|string, "unit": string}], "anomalies": [string]}`;
 
 export const DIAGNOSE_SYSTEM = `You are IncidentLens, an SRE incident analyst.
@@ -15,6 +15,7 @@ Rules:
 - The root cause node must cite at least one LOG line.
 - Edges go from cause to effect. Exactly one node has role ROOT_CAUSE and its id is rootCauseNodeId.
 - Runbook commands only investigate or confirm the cause. Each is one read-only AWS CLI command (describe-*, get-*, list-*, or logs filter-log-events), with no chaining, pipes or substitution. Never write a command that changes anything; explain the fix in "summary" instead.
+- Write the human-readable text in Spanish: "summary", node "label" and "summary", edge "label", and the runbook and step "title". Never translate a "quote" (it stays exactly as in its source, usually English), a "service" name, an id, an enum value or a command.
 - If the evidence does not identify a root cause, answer with status INSUFFICIENT_EVIDENCE, no nodes, rootCauseNodeId null and runbook null. Do not guess.
 Respond with one JSON object and nothing else:
 {"status": "DIAGNOSED" | "INSUFFICIENT_EVIDENCE", "summary": string, "confidence": number 0..1,
