@@ -1,3 +1,6 @@
+import emfScreenshotUrl from "../../../../docs/screenshots/cloudwatch-emf.png?url";
+import diagnoseLatency from "./examples/diagnose-latency.txt?raw";
+
 export interface Example {
   id: string;
   label: string;
@@ -10,4 +13,15 @@ export interface Example {
 }
 
 /** Real log lines only. An example fills the form; its diagnosis comes from a live run. */
-export const EXAMPLES: Example[] = [];
+export const EXAMPLES: Example[] = [
+  {
+    id: "diagnose-latency",
+    label: "Latencia de la Lambda Diagnose",
+    title: "La etapa Diagnose tarda hasta 14 segundos",
+    service: "Lambda Diagnose",
+    logs: diagnoseLatency.trim(),
+    source:
+      "líneas REPORT del grupo de logs IncidentLens-DiagnoseLogs de este mismo stack (CloudWatch, us-east-2), leídas el 15/12/2026. Captura: métricas EMF reales del 14/12/2026",
+    screenshotUrl: emfScreenshotUrl,
+  },
+];

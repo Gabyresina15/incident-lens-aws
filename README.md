@@ -41,6 +41,14 @@ Ante un incidente en producción, un equipo SRE/DevOps tiene que cruzar logs, gr
 
 El resultado lo produce el modelo en cada corrida, así que puede variar. No envíes datos sensibles.
 
+### Ejemplos y fuente de sus logs
+
+| Ejemplo | Fuente | Qué contiene |
+|---|---|---|
+| [Latencia de la Lambda Diagnose](packages/frontend/src/data/examples/diagnose-latency.txt) | Grupo `IncidentLens-DiagnoseLogs` de este mismo stack (CloudWatch, us-east-2), leído el 15/12/2026. Captura adjunta: [métricas EMF reales](docs/screenshots/cloudwatch-emf.png) del 14/12/2026 | 24 líneas `REPORT` reales: duraciones de hasta 14.306 ms y arranques en frío |
+
+Son líneas de la plataforma Lambda, sin errores ni timeouts, así que no prueban una causa raíz: abstenerse es una respuesta válida para este ejemplo.
+
 ## Arquitectura
 
 ### 1. Serverless en AWS
