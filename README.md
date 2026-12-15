@@ -325,13 +325,13 @@ Opciones útiles (`-c CLAVE=valor` o archivo `.env`, ver [`.env.example`](.env.e
 
 Detalles del pipeline y la ingesta: [`packages/backend/README.md`](packages/backend/README.md).
 
-## Capturas de pantalla
+## Evidencia visual
 
 ### App en vivo
 
 ![App en vivo en AWS](docs/screenshots/app-live.png)
 
-### Trazas en AWS X-Ray
+### Mapa de servicios (AWS X-Ray)
 
 ![Trazas en X-Ray](docs/screenshots/xray-traces.png)
 
