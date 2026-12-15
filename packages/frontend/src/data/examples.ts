@@ -1,5 +1,6 @@
 import emfScreenshotUrl from "../../../../docs/screenshots/cloudwatch-emf.png?url";
 import bedrockDenied from "./examples/bedrock-operation-not-allowed.txt?raw";
+import cloudfrontFailed from "./examples/cloudfront-create-failed.txt?raw";
 import diagnoseLatency from "./examples/diagnose-latency.txt?raw";
 
 export interface Example {
@@ -15,6 +16,15 @@ export interface Example {
 
 /** Real log lines only. An example fills the form; its diagnosis comes from a live run. */
 export const EXAMPLES: Example[] = [
+  {
+    id: "cloudfront-create-failed",
+    label: "Deploy fallido en CloudFormation",
+    title: "El despliegue de IncidentLens en CloudFormation falla",
+    service: "CloudFormation",
+    logs: cloudfrontFailed.trim(),
+    source:
+      "eventos FAILED de CloudFormation del stack de este proyecto (us-east-2, 12/12/2026), sin ARN ni identificadores de cuenta",
+  },
   {
     id: "bedrock-operation-not-allowed",
     label: "Bedrock rechaza las invocaciones",
