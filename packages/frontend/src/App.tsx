@@ -340,7 +340,7 @@ export function App() {
                     ) : (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
                         <ShieldCheck className="h-3.5 w-3.5" />
-                        DIAGNOSED · {Math.round(result.confidence * 100)}% CONF
+                        DIAGNOSED · confianza declarada por el modelo: {Math.round(result.confidence * 100)}%
                       </span>
                     )}
 

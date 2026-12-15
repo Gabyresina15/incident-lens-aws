@@ -130,7 +130,9 @@ function CausalServiceNode({ data }: NodeProps<CausalFlowNode>) {
           {causalNode.role.replace("_", " ")}
         </span>
         <div className="flex items-center gap-2 font-mono text-slate-200">
-          <span>{Math.round(causalNode.confidence * 100)}%</span>
+          <span title="Confianza declarada por el modelo">
+            {Math.round(causalNode.confidence * 100)}%
+          </span>
           <span className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-slate-200">
             {causalNode.citationIds.length} citas
           </span>

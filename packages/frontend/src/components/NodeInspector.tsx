@@ -140,6 +140,12 @@ export function NodeInspector({
     }));
   }, [nodePostmortemCitations, result.retrievedPostmortems]);
 
+  // RRF scores only order the postmortems; they are not a probability or a percentage.
+  const relevanceRank = useMemo(() => {
+    const byScore = [...result.retrievedPostmortems].sort((a, b) => b.rrfScore - a.rrfScore);
+    return new Map(byScore.map((pm, i) => [pm.id, i + 1]));
+  }, [result.retrievedPostmortems]);
+
   const runbookSteps = useMemo(() => {
     if (!result.runbook) return [];
     const nodeCitSet = new Set(selectedNode?.citationIds ?? []);
@@ -332,7 +338,7 @@ export function NodeInspector({
                         )}
                       </div>
                       <span className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-cyan-300">
-                        RRF {pm.rrfScore.toFixed(2)} ({Math.round(pm.rrfScore * 100)}%)
+                        Relevancia relativa: #{relevanceRank.get(pm.id)} de {relevanceRank.size}
                       </span>
                     </div>
 
