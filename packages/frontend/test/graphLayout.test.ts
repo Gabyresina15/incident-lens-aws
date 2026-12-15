@@ -13,13 +13,7 @@ function chain(length: number): CausalGraph {
 }
 
 describe("causal graph fit", () => {
-  // Canvas widths: the graph column on a 1440 px and a 1280 px screen, and a narrow phone.
-  it.each([
-    [4, 800],
-    [4, 712],
-    [6, 712],
-    [4, 328],
-  ])("shows a whole chain of %i nodes in a %i px canvas", (length, width) => {
+  const fit = (length: number, width: number, height: number) => {
     const positions = [...layoutCausalGraph(chain(length)).values()];
     const x = Math.min(...positions.map((p) => p.x));
     const y = Math.min(...positions.map((p) => p.y));
@@ -30,8 +24,24 @@ describe("causal graph fit", () => {
       height: Math.max(...positions.map((p) => p.y)) + NODE_HEIGHT - y,
     };
     const { minZoom, maxZoom, padding } = FIT_VIEW_OPTIONS;
-    const view = getViewportForBounds(bounds, width, 560, minZoom, maxZoom, padding);
+    return { bounds, view: getViewportForBounds(bounds, width, height, minZoom, maxZoom, padding) };
+  };
+
+  // Canvas sizes: the graph column on a 1440 px and a 1280 px screen, and a narrow phone.
+  it.each([
+    [4, 800, 560],
+    [4, 712, 560],
+    [6, 712, 560],
+    [4, 328, 420],
+  ])("shows a whole chain of %i nodes in a %i x %i canvas", (length, width, height) => {
+    const { bounds, view } = fit(length, width, height);
     expect(bounds.x * view.zoom + view.x).toBeGreaterThanOrEqual(0);
     expect((bounds.x + bounds.width) * view.zoom + view.x).toBeLessThanOrEqual(width);
+    expect(bounds.y * view.zoom + view.y).toBeGreaterThanOrEqual(0);
+    expect((bounds.y + bounds.height) * view.zoom + view.y).toBeLessThanOrEqual(height);
+  });
+
+  it("keeps a four-node chain readable on a 1440 x 900 screen", () => {
+    expect(fit(4, 800, 560).view.zoom).toBeGreaterThanOrEqual(0.7);
   });
 });

@@ -16,8 +16,10 @@ import { CausalGraphCanvas } from "./components/CausalGraphCanvas";
 import { InputBarModal, type ModalPrefill } from "./components/InputBarModal";
 import { NodeInspector } from "./components/NodeInspector";
 import { PipelineStepper } from "./components/PipelineStepper";
+import { StartScreen } from "./components/StartScreen";
 import { WarRoomHeader, type RuntimeMode } from "./components/WarRoomHeader";
-import { DEMO_PRESETS, SAMPLE_FIXTURE_BUNDLE, type DemoBundle } from "./data/demos";
+import { DEMO_PRESETS, type DemoBundle } from "./data/demos";
+import { SAMPLE_CASE } from "./data/sampleCase";
 import { getConfiguredApiBaseUrl, runLiveAnalysis, type LiveProgress } from "./lib/api";
 import { describeError } from "./lib/apiErrors";
 import { visionNotice } from "./lib/visionNotice";
@@ -40,24 +42,16 @@ const derivePrimaryService = (res: IncidentResult): string => {
 
 export function App() {
   const apiBaseUrl = useMemo(() => getConfiguredApiBaseUrl(), []);
-  const [mode, setMode] = useState<RuntimeMode>("demo");
-  const [activePresetId, setActivePresetId] = useState<string>(SAMPLE_FIXTURE_BUNDLE.id);
-  // null while a live run is in flight or after it failed: an older diagnosis is never shown for it.
-  const [result, setResult] = useState<ResultWithOptionalVision | null>(SAMPLE_FIXTURE_BUNDLE.result);
+  const [mode, setMode] = useState<RuntimeMode>("idle");
+  const [activePresetId, setActivePresetId] = useState<string>("");
+  // Nothing is shown until a run or an example is chosen, and an older diagnosis is never shown for a new run.
+  const [result, setResult] = useState<ResultWithOptionalVision | null>(null);
   const [sentScreenshot, setSentScreenshot] = useState(false);
-  const [alarmChartUrl, setAlarmChartUrl] = useState<string | undefined>(
-    SAMPLE_FIXTURE_BUNDLE.alarmChartUrl,
-  );
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(() =>
-    pickDefaultNodeId(SAMPLE_FIXTURE_BUNDLE.result),
-  );
-  const [demoLogCount, setDemoLogCount] = useState<number>(SAMPLE_FIXTURE_BUNDLE.logs.length);
-  const [currentLogsText, setCurrentLogsText] = useState<string>(() =>
-    deriveLogsText(SAMPLE_FIXTURE_BUNDLE.result),
-  );
-  const [currentService, setCurrentService] = useState<string>(() =>
-    derivePrimaryService(SAMPLE_FIXTURE_BUNDLE.result),
-  );
+  const [alarmChartUrl, setAlarmChartUrl] = useState<string | undefined>(undefined);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [demoLogCount, setDemoLogCount] = useState<number>(0);
+  const [currentLogsText, setCurrentLogsText] = useState<string>("");
+  const [currentService, setCurrentService] = useState<string>("");
 
   const [inputModalOpen, setInputModalOpen] = useState(false);
   const [modalPrefill, setModalPrefill] = useState<ModalPrefill | null>(null);
@@ -115,6 +109,11 @@ export function App() {
   /** A fresh form, unless it holds what the user typed themselves. */
   const handleOpenEmptyForm = () => {
     setModalPrefill(null);
+    setInputModalOpen(true);
+  };
+
+  const handleTrySample = () => {
+    setModalPrefill({ nonce: Date.now(), ...SAMPLE_CASE });
     setInputModalOpen(true);
   };
 
@@ -243,7 +242,7 @@ export function App() {
             className="rounded-xl border border-violet-500/45 bg-violet-950/30 px-4 py-2.5 text-xs text-violet-100"
           >
             <strong className="font-bold">Ejemplo ilustrativo.</strong> Escrito a mano: no es una
-            ejecución en vivo. El modelo, los tiempos, los tokens y el runbook son de muestra.
+            ejecución en vivo. Los tiempos y el runbook son de muestra.
           </p>
         )}
 
@@ -283,6 +282,12 @@ export function App() {
               </div>
             </div>
           </section>
+        ) : mode === "idle" ? (
+          <StartScreen
+            hasLiveApi={Boolean(apiBaseUrl)}
+            onTrySample={handleTrySample}
+            onSelectPreset={handleSelectPreset}
+          />
         ) : !result ? (
           <section
             aria-label="Sin diagnóstico"
@@ -335,7 +340,7 @@ export function App() {
                     ) : (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
                         <ShieldCheck className="h-3.5 w-3.5" />
-                        DIAGNOSED · {Math.round(result.confidence * 100)}% CONF
+                        DIAGNOSED · confianza declarada por el modelo: {Math.round(result.confidence * 100)}%
                       </span>
                     )}
 
@@ -343,14 +348,18 @@ export function App() {
                       {result.incidentId}
                     </code>
 
-                    <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/90 px-2 py-0.5 font-mono text-[11px] text-slate-300">
-                      <Cpu className="h-3.5 w-3.5 text-cyan-300" />
-                      {result.modelId}
-                    </span>
+                    {!isDemo && (
+                      <>
+                        <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/90 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                          <Cpu className="h-3.5 w-3.5 text-cyan-300" />
+                          {result.modelId}
+                        </span>
 
-                    <span className="font-mono text-[11px] text-slate-300">
-                      {(result.usage.inputTokens + result.usage.outputTokens).toLocaleString()} tokens
-                    </span>
+                        <span className="font-mono text-[11px] text-slate-300">
+                          {(result.usage.inputTokens + result.usage.outputTokens).toLocaleString()} tokens
+                        </span>
+                      </>
+                    )}
 
                     {demoLogCount > 0 && (
                       <span className="font-mono text-[11px] text-slate-400">
@@ -420,7 +429,7 @@ export function App() {
                           )}
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-300 line-clamp-3">
-                          {visionNotice(mode, result.visionSummary)}
+                          {visionNotice(isDemo ? "demo" : "live", result.visionSummary)}
                         </p>
                       </div>
                     </div>
@@ -512,7 +521,7 @@ export function App() {
               className="w-full h-auto rounded-xl border border-slate-800"
             />
             <p className="text-xs text-slate-200 leading-relaxed">
-              {visionNotice(mode, result.visionSummary)}
+              {visionNotice(isDemo ? "demo" : "live", result.visionSummary)}
             </p>
           </div>
         </div>

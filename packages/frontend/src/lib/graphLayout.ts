@@ -10,11 +10,12 @@ export const NODE_WIDTH = 238;
 export const NODE_HEIGHT = 114;
 /** Low enough for long chains to fit whole; the reader can zoom back in. */
 export const MIN_ZOOM = 0.2;
-export const FIT_VIEW_OPTIONS = { padding: 0.14, minZoom: MIN_ZOOM, maxZoom: 1.2 };
+export const FIT_VIEW_OPTIONS = { padding: 0.06, minZoom: MIN_ZOOM, maxZoom: 1.2 };
 
 /**
- * Computes a deterministic left-to-right topological DAG layout for CausalGraph.
- * Node width is 238px -> 382px column spacing leaves 144px clear gap for centered edge pills.
+ * Computes a deterministic top-to-bottom topological DAG layout for CausalGraph. The canvas is
+ * about as tall as it is wide, so a causal chain reads larger downwards than sideways.
+ * Node height is about 114px -> 180px row spacing leaves room for the edge pills.
  */
 export function layoutCausalGraph(graph: CausalGraph): Map<string, PositionedNode> {
   const depth = new Map<string, number>();
@@ -36,29 +37,28 @@ export function layoutCausalGraph(graph: CausalGraph): Map<string, PositionedNod
     if (!changed) break;
   }
 
-  const columns = new Map<number, string[]>();
+  const rows = new Map<number, string[]>();
   for (const node of graph.nodes) {
-    const col = depth.get(node.id) ?? 0;
-    const list = columns.get(col) ?? [];
+    const row = depth.get(node.id) ?? 0;
+    const list = rows.get(row) ?? [];
     list.push(node.id);
-    columns.set(col, list);
+    rows.set(row, list);
   }
 
-  const colSpacing = 382;
+  const colSpacing = 270;
   const rowSpacing = 180;
   const result = new Map<string, PositionedNode>();
 
-  const maxColSize = Math.max(1, ...Array.from(columns.values()).map((c) => c.length));
-  const totalHeight = (maxColSize - 1) * rowSpacing;
+  const maxRowSize = Math.max(1, ...Array.from(rows.values()).map((r) => r.length));
+  const totalWidth = (maxRowSize - 1) * colSpacing;
 
-  for (const [col, ids] of columns.entries()) {
-    const colHeight = (ids.length - 1) * rowSpacing;
-    const yOffset = (totalHeight - colHeight) / 2;
-    ids.forEach((id, rowIdx) => {
+  for (const [row, ids] of rows.entries()) {
+    const xOffset = (totalWidth - (ids.length - 1) * colSpacing) / 2;
+    ids.forEach((id, colIdx) => {
       result.set(id, {
         id,
-        x: 24 + col * colSpacing,
-        y: 28 + yOffset + rowIdx * rowSpacing,
+        x: 24 + xOffset + colIdx * colSpacing,
+        y: 28 + row * rowSpacing,
       });
     });
   }

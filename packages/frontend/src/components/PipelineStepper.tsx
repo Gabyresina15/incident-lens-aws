@@ -1,5 +1,6 @@
 import type { IncidentResult, StageName } from "@incidentlens/contracts";
 import { CheckCircle2, Clock, Eye, FileSearch, GitMerge, Loader2, ShieldCheck, XCircle } from "lucide-react";
+import type { RuntimeMode } from "./WarRoomHeader";
 import type { LiveProgress } from "../lib/api";
 import { PIPELINE_STAGES } from "../lib/pipelineStages";
 
@@ -14,7 +15,7 @@ const ICONS: Record<StageState, typeof Eye> = {
 
 interface PipelineStepperProps {
   result: IncidentResult | null;
-  mode: "demo" | "live";
+  mode: RuntimeMode;
   sentScreenshot: boolean;
   isLiveRunning: boolean;
   liveProgress: LiveProgress | null;
