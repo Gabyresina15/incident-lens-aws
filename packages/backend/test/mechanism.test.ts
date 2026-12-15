@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { RetrievedPostmortem } from "@incidentlens/contracts";
 import { describe, expect, it } from "vitest";
 import { parseLogs } from "../src/logs/parser";
@@ -17,7 +18,7 @@ const golden: GoldenCase[] = readFileSync(new URL("../../../evals/golden.jsonl",
   .filter((line) => line.trim())
   .map((line) => JSON.parse(line));
 
-const corpus = readCorpus(new URL("../../../corpus", import.meta.url).pathname);
+const corpus = readCorpus(fileURLToPath(new URL("../../../corpus", import.meta.url)));
 const pm = corpus.find((d) => d.id === "PM-01")!;
 const PM01: RetrievedPostmortem = { id: pm.id, title: pm.title, excerpt: pm.text, rrfScore: 0.9 };
 

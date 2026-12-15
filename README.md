@@ -309,7 +309,7 @@ Detalles del pipeline y la ingesta: [`packages/backend/README.md`](packages/back
 
 ![App en vivo en AWS](docs/screenshots/app-live.png)
 
-*Captura de una versión anterior de la interfaz.*
+*Captura real de la interfaz actual desplegada en S3 (`us-east-2`, 15/12/2026) diagnosticando en vivo los eventos `FAILED` de CloudFormation.*
 
 ### Mapa de servicios (AWS X-Ray)
 
