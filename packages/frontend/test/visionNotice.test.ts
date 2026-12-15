@@ -3,14 +3,11 @@ import { visionNotice } from "../src/lib/visionNotice";
 
 describe("screenshot notice", () => {
   it("never says the screenshot was processed when there is no summary", () => {
-    for (const mode of ["demo", "live"] as const) {
-      expect(visionNotice(mode)).not.toMatch(/procesada|analizada/);
-    }
-    expect(visionNotice("live")).toContain("no confirma");
-    expect(visionNotice("demo")).toContain("muestra");
+    expect(visionNotice()).not.toMatch(/procesada|analizada/);
+    expect(visionNotice()).toContain("no confirma");
   });
 
   it("shows the summary when there is one", () => {
-    expect(visionNotice("live", "p99 spike")).toBe("p99 spike");
+    expect(visionNotice("p99 spike")).toBe("p99 spike");
   });
 });
