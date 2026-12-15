@@ -13,6 +13,7 @@ import {
 import { AbstentionBanner } from "./components/AbstentionBanner";
 import { AuditDrawer } from "./components/AuditDrawer";
 import { CausalGraphCanvas } from "./components/CausalGraphCanvas";
+import { VisionFindingsPanel } from "./components/VisionFindingsPanel";
 import { InputBarModal, type ModalPrefill } from "./components/InputBarModal";
 import { NodeInspector } from "./components/NodeInspector";
 import { PipelineStepper } from "./components/PipelineStepper";
@@ -23,8 +24,6 @@ import { SAMPLE_CASE } from "./data/sampleCase";
 import { getConfiguredApiBaseUrl, runLiveAnalysis, type LiveProgress } from "./lib/api";
 import { describeError } from "./lib/apiErrors";
 import { visionNotice } from "./lib/visionNotice";
-
-type ResultWithOptionalVision = IncidentResult & { visionSummary?: string };
 
 const pickDefaultNodeId = (res: IncidentResult): string | null =>
   res.causalGraph.rootCauseNodeId ?? res.causalGraph.nodes[0]?.id ?? null;
@@ -45,7 +44,7 @@ export function App() {
   const [mode, setMode] = useState<RuntimeMode>("idle");
   const [activePresetId, setActivePresetId] = useState<string>("");
   // Nothing is shown until a run or an example is chosen, and an older diagnosis is never shown for a new run.
-  const [result, setResult] = useState<ResultWithOptionalVision | null>(null);
+  const [result, setResult] = useState<IncidentResult | null>(null);
   const [sentScreenshot, setSentScreenshot] = useState(false);
   const [alarmChartUrl, setAlarmChartUrl] = useState<string | undefined>(undefined);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -202,7 +201,7 @@ export function App() {
 
   const isAbstained = result?.status === "INSUFFICIENT_EVIDENCE";
   const isDemo = mode === "demo";
-  const showVisionBlock = Boolean(alarmChartUrl || result?.visionSummary);
+  const showVisionBlock = Boolean(alarmChartUrl || result?.visionFindings);
 
   return (
     <div className="min-h-screen bg-[#090d16] text-slate-100 flex flex-col">
@@ -429,7 +428,7 @@ export function App() {
                           )}
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-300 line-clamp-3">
-                          {visionNotice(isDemo ? "demo" : "live", result.visionSummary)}
+                          {visionNotice(isDemo ? "demo" : "live", result.visionFindings?.summary)}
                         </p>
                       </div>
                     </div>
@@ -437,6 +436,8 @@ export function App() {
                 </div>
               </div>
             </section>
+
+            {result.visionFindings && <VisionFindingsPanel findings={result.visionFindings} />}
 
             {/* Main Synchronized Split-Pane: Causal Graph + Node Inspector */}
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
@@ -521,7 +522,7 @@ export function App() {
               className="w-full h-auto rounded-xl border border-slate-800"
             />
             <p className="text-xs text-slate-200 leading-relaxed">
-              {visionNotice(isDemo ? "demo" : "live", result.visionSummary)}
+              {visionNotice(isDemo ? "demo" : "live", result.visionFindings?.summary)}
             </p>
           </div>
         </div>

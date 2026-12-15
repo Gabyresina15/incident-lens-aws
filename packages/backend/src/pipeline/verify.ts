@@ -76,6 +76,8 @@ export interface VerifyParams {
   minVerifiedCitations?: number;
   /** True when the screenshot was analysed; without logs it is the only observation of the incident. */
   screenshotAnalysed?: boolean;
+  /** Shown to the user as the reading of the screenshot; never counts as evidence. */
+  visionFindings?: IncidentResult["visionFindings"];
 }
 
 export interface VerifyOutcome {
@@ -325,6 +327,7 @@ export function verifyDraft(params: VerifyParams): VerifyOutcome {
     timings: params.timings,
     usage: params.usage,
     modelId: params.modelId,
+    ...(params.visionFindings ? { visionFindings: params.visionFindings } : {}),
   };
   const candidate: IncidentResult = {
     ...base,
@@ -405,6 +408,7 @@ export async function runVerify(deps: PipelineDeps, state: PipelineState): Promi
       outputTokens: (vision?.usage.outputTokens ?? 0) + diagnosis.usage.outputTokens,
     },
     screenshotAnalysed: vision?.mode === "VISION",
+    visionFindings: vision?.mode === "VISION" ? vision.findings : undefined,
     minVerifiedCitations: intEnv("MIN_VERIFIED_CITATIONS", DEFAULT_MIN_VERIFIED_CITATIONS),
   });
   outcome.result.timings.push({ stage: "VERIFY", durationMs: Math.max(0, Math.round(deps.now() - started)) });
