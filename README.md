@@ -15,7 +15,7 @@
 
 - 🌐 **App desplegada en AWS (`us-east-2`):** http://incidentlens-spabucket48e1059f-dqqr1abbztwn.s3-website.us-east-2.amazonaws.com/
 
-> 🎥 **Video Demo:** VIDEO_URL
+> 🎥 **Video demo:** enviado como archivo en el formulario de entrega.
 
 **Hackathon AWS desde Cero (Código Facilito)** · Reto 5: Productividad laboral · Equipo Individual **F762**
 
@@ -139,7 +139,7 @@ flowchart TD
   X -->|"no"| NO["INSUFFICIENT_EVIDENCE<br/>rootCauseNodeId: null, runbook: null"]
 ```
 
-`Verify` se abstiene si el modelo no encontró causa raíz, si no hay logs ni captura legible, si la causa raíz no tiene al menos una cita verificada de un log (una captura o un postmortem viejo no alcanzan), si quedan menos de 2 citas verificadas o si la confianza es menor a 0,3. Una cita que es solo un timestamp o un nivel de log no cuenta. Si la respuesta del modelo se corta por el límite de tokens, el análisis termina como `FAILED` con ese motivo, no como falta de evidencia. Código: [`packages/backend/src/pipeline/verify.ts`](packages/backend/src/pipeline/verify.ts).
+`Verify` se abstiene si el modelo no encontró causa raíz, si no hay logs ni captura legible, si la causa raíz no tiene al menos una cita verificada de un log (una captura o un postmortem viejo no alcanzan), si las líneas citadas por la causa raíz solo muestran síntomas (códigos de estado, timeouts, latencia, un rechazo sin motivo o líneas `REPORT` de Lambda sin error ni memoria agotada), si quedan menos de 2 citas verificadas o si la confianza es menor a 0,3. Una cita que es solo un timestamp o un nivel de log no cuenta. Si la respuesta del modelo se corta por el límite de tokens, el análisis termina como `FAILED` con ese motivo, no como falta de evidencia. Código: [`packages/backend/src/pipeline/verify.ts`](packages/backend/src/pipeline/verify.ts).
 
 ### Cómo se rechaza una cita inventada
 
@@ -180,7 +180,7 @@ Fuente: [`evals/report.live.md`](evals/report.live.md). El pipeline corre en la 
 
 - **Alcance de la recuperación:** la evaluación elige los 4 mejores entre **12** postmortems de muestra (`packages/backend/fixtures/corpus/`). El despliegue elige 4 entre **40**, así que Recall@4 y MRR no se pueden trasladar a producción.
 - **Root Cause Accuracy:** proporción de los casos que debían diagnosticarse en los que la respuesta es `DIAGNOSED` y el **servicio** del nodo causa raíz coincide con el esperado. No evalúa la explicación, el grafo ni el runbook.
-- **Versión medida:** una corrida del 14/12/2026 con la verificación, el prompt y la redacción actuales. Se repite con `npm run eval -w @incidentlens/evals`; el modelo no es determinista y los números pueden variar.
+- **Versión medida:** una corrida del 14/12/2026. **Es anterior a los cambios del 15/12** (respuestas en español y dos reglas nuevas en `Verify`), que no se volvieron a medir en vivo; tienen tests y la evaluación con mock pasa. Se repite con `npm run eval -w @incidentlens/evals`; el modelo no es determinista y los números pueden variar.
 
 | Métrica | Valor | Base |
 | --- | --- | --- |
@@ -200,7 +200,7 @@ Fuente: [`evals/report.live.md`](evals/report.live.md). El pipeline corre en la 
 
 Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor; no se reproducen desde el repositorio.
 
-**Versión actual (14/12/2026):** las corridas en vivo tardaron entre 7,5 s y 17 s.
+**Corridas del 14/12/2026:** las corridas en vivo tardaron entre 7,5 s y 17 s.
 
 **Versión anterior del pipeline** (se conserva como referencia):
 
@@ -309,7 +309,7 @@ Detalles del pipeline y la ingesta: [`packages/backend/README.md`](packages/back
 
 ![App en vivo en AWS](docs/screenshots/app-live.png)
 
-*Captura real de la interfaz actual desplegada en S3 (`us-east-2`, 15/12/2026) diagnosticando en vivo los eventos `FAILED` de CloudFormation.*
+*Captura real de la interfaz actual desplegada en S3 (`us-east-2`, 15/12/2026) diagnosticando en vivo los eventos `FAILED` de CloudFormation. Es anterior a las respuestas del modelo en español.*
 
 ### Mapa de servicios (AWS X-Ray)
 
