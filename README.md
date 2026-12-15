@@ -135,6 +135,10 @@ flowchart LR
   SF -->|"ejecuciones fallidas"| AL["CloudWatch Alarm"] --> SNS
 ```
 
+![Ejecución de Step Functions Express](docs/screenshots/stepfunctions-execution.png)
+
+*No es una captura de la consola: imagen generada a partir de datos reales obtenidos por CLI (tiempos de una traza X-Ray y `aws stepfunctions describe-state-machine`). Los workflows Express no exponen `get-execution-history`.*
+
 ### 2. Pipeline de 4 etapas y guardia determinística
 
 ```mermaid
@@ -327,15 +331,17 @@ Detalles del pipeline y la ingesta: [`packages/backend/README.md`](packages/back
 
 ![App en vivo en AWS](docs/screenshots/app-live.png)
 
-<!--
 ### Trazas en AWS X-Ray
 
 ![Trazas en X-Ray](docs/screenshots/xray-traces.png)
 
+*No es una captura de la consola: mapa de servicios generado a partir de datos reales de `aws xray get-service-graph` (`us-east-2`, 14/12/2026).*
+
 ### Métricas EMF en CloudWatch
 
 ![Dashboard de métricas EMF](docs/screenshots/cloudwatch-emf.png)
--->
+
+*No es una captura de la consola: widgets generados a partir de datos reales con `aws cloudwatch get-metric-widget-image` y reunidos en una imagen (`us-east-2`, 14/12/2026, horas en UTC).*
 
 ## Licencia
 
