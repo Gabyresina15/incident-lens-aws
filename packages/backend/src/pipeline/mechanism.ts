@@ -9,7 +9,7 @@ import { parseLogLine } from "../logs/parser";
  */
 
 /** Part of the result cache key: bump it when this rule changes, or old diagnoses are served again. */
-export const MECHANISM_RULE_VERSION = 2;
+export const MECHANISM_RULE_VERSION = 3;
 
 const words = (text: string) => new Set(text.split(/\s+/).filter(Boolean));
 
@@ -29,6 +29,16 @@ const SYMPTOM_WORDS = words(`
  * was called, not why it was refused. A refusal that goes on to explain itself does not match.
  */
 const REASONLESS_REFUSAL = /ValidationException:\s*Operation not allowed\b(?!\s*(?:because|due to|for|on|:|-|\())/i;
+
+/**
+ * A Lambda REPORT line is only measurements, unless it carries an error type or shows that the
+ * function used all its memory.
+ */
+function isMeasurementReport(raw: string): boolean {
+  if (!/\bREPORT RequestId:/.test(raw) || /\bError Type:/.test(raw)) return false;
+  const memory = /Memory Size: (\d+) MB\s+Max Memory Used: (\d+) MB/.exec(raw);
+  return !memory || Number(memory[2]) < Number(memory[1]);
+}
 
 /** Request, trace and correlation ids: letters in them are noise, not words. */
 const IDENTIFIERS =
@@ -63,7 +73,7 @@ function causeText(raw: string): string {
  * the log (naming who failed is not saying why) and `title` is the symptom the user reported.
  */
 export function showsMechanism(raw: string, title: string, serviceNames: Iterable<string> = []): boolean {
-  if (REASONLESS_REFUSAL.test(raw)) return false;
+  if (REASONLESS_REFUSAL.test(raw) || isMeasurementReport(raw)) return false;
   let text = causeText(raw).replace(IDENTIFIERS, " ").replace(HTTP_METHOD, " ").replace(PATH, " ");
   for (const name of serviceNames) {
     if (name.length > 2) text = text.split(name).join(" ");
