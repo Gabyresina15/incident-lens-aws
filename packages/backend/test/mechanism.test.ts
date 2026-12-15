@@ -90,6 +90,12 @@ describe("showsMechanism", () => {
     expect(showsMechanism(line, "Requests failing", [])).toBe(true);
   });
 
+  it("treats a refusal that gives no reason as a symptom, even when it names the call", () => {
+    const line = "2026-12-12T17:26:05Z ERROR bedrock Converse ValidationException: Operation not allowed modelId= region=us-east-2";
+    expect(showsMechanism(line, "Bedrock rejects requests", [])).toBe(false);
+    expect(showsMechanism("ERROR api ValidationException: Operation not allowed because the key expired", "Uploads fail", [])).toBe(true);
+  });
+
   it("keeps an error name that the title repeats", () => {
     const line = "ERROR api AccessDenied";
     expect(showsMechanism(line, "AccessDenied on uploads", [])).toBe(true);
