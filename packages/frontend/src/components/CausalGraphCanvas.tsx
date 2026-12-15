@@ -93,7 +93,7 @@ function CausalServiceNode({ data }: NodeProps<CausalFlowNode>) {
 
       <Handle
         type="target"
-        position={Position.Left}
+        position={Position.Top}
         className="!h-2.5 !w-2.5 !bg-slate-400 !border-[#090d16]"
       />
 
@@ -141,7 +141,7 @@ function CausalServiceNode({ data }: NodeProps<CausalFlowNode>) {
 
       <Handle
         type="source"
-        position={Position.Right}
+        position={Position.Bottom}
         className="!h-2.5 !w-2.5 !bg-slate-400 !border-[#090d16]"
       />
     </div>
