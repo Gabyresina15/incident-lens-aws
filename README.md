@@ -33,11 +33,11 @@ Ante un incidente en producción, un equipo SRE/DevOps tiene que cruzar logs, gr
 - **Redacción antes del modelo:** claves, tokens, contraseñas y e-mails de formatos conocidos se reemplazan en los logs sin mover los números de línea.
 - **Abstención explícita:** si la evidencia no alcanza, responde `INSUFFICIENT_EVIDENCE` en lugar de adivinar.
 
-**Probarlo:** los tres botones bajo el rótulo *Ejemplo ilustrativo* (Checkout / DB 504, Auth / 429 Spike y Abstention Case) muestran ejemplos ilustrativos escritos a mano ([`corpus/demos/`](corpus/demos/)): no son corridas del modelo. Sus tiempos y tokens no son mediciones, y su runbook puede incluir un paso que modifica recursos, que un análisis real hoy descartaría. Para un análisis real, seguí [Probalo en 1 minuto](#probalo-en-1-minuto).
+**Ejemplos:** los tres botones bajo el rótulo *Ejemplo ilustrativo* (Checkout / DB 504, Auth / 429 Spike y Abstention Case) muestran ejemplos ilustrativos escritos a mano ([`corpus/demos/`](corpus/demos/)): no son corridas del modelo. Sus tiempos y tokens no son mediciones, y su runbook puede incluir un paso que modifica recursos, que un análisis real hoy descartaría. Para un análisis real, seguí [Probalo en 1 minuto](#probalo-en-1-minuto).
 
 ## Probalo en 1 minuto
 
-1. Abrí la [app desplegada](http://incidentlens-spabucket48e1059f-dqqr1abbztwn.s3-website.us-east-2.amazonaws.com/). Arranca mostrando un ejemplo ilustrativo.
+1. Abrí la [app desplegada](http://incidentlens-spabucket48e1059f-dqqr1abbztwn.s3-website.us-east-2.amazonaws.com/). Arranca vacía: con **Probar con logs reales** se abre el formulario ya completado con el primer caso de abajo.
 2. Tocá **Analizar incidente en vivo**, escribí el título, pegá las líneas de log y confirmá con **Ejecutar análisis en vivo**.
 3. Probá los dos casos. **Cambiá el título entre corridas:** un caso ya diagnosticado con los mismos datos vuelve desde la caché, sin ejecutar el pipeline.
 
@@ -239,7 +239,6 @@ Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor; no se repr
 
 - **Idiomas mezclados:** la UI está en español y el modelo responde en inglés.
 - **Recuperación RAG:** en algunos casos puede devolver 0 postmortems (en investigación).
-- **Ejemplo inicial:** el chip de modelo que muestra (un ID de Amazon Nova) es ilustrativo; no es el modelo que corre en vivo.
 - **La API no tiene autenticación.** El throttling y los topes diarios acotan el costo, no el acceso: cualquiera puede agotar el cupo del día.
 - **Una cita literal no prueba causalidad:** `Verify` comprueba que el texto citado existe, no que sustente la conclusión.
 - **Solo lectura no es inocuo:** un `get-*` puede mostrar configuración o datos sensibles (por ejemplo, variables de entorno de una Lambda). La lista rechaza las operaciones conocidas que entregan credenciales o secretos, pero conviene revisar cada comando. No admite `kubectl`: el contrato solo acepta comandos `aws`. Reglas: [`command-policy.ts`](packages/backend/src/pipeline/command-policy.ts).

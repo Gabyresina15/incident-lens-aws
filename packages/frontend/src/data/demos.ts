@@ -1,7 +1,6 @@
 import { IncidentResultSchema, type IncidentResult } from "@incidentlens/contracts";
 import { POSTMORTEMS, type CorpusPostmortem, type DemoLogRecord } from "@incidentlens/corpus";
 
-import sampleFixtureJson from "../../../../fixtures/sample-result.json";
 import checkoutLogsJson from "../../../../corpus/demos/checkout-db-outage/logs.json";
 import checkoutResultJson from "../../../../corpus/demos/checkout-db-outage/result.json";
 import checkoutChartUrl from "../../../../corpus/demos/checkout-db-outage/alarm-chart.svg?url";
@@ -19,13 +18,11 @@ export interface DemoBundle {
   shortLabel: string;
   title: string;
   description: string;
-  kind: "fixture" | "preset";
+  kind: "preset";
   result: IncidentResult;
   logs: DemoLogRecord[];
   alarmChartUrl?: string;
 }
-
-export const SAMPLE_FIXTURE_RESULT: IncidentResult = IncidentResultSchema.parse(sampleFixtureJson);
 
 export const DEMO_PRESETS: DemoBundle[] = [
   {
@@ -59,17 +56,6 @@ export const DEMO_PRESETS: DemoBundle[] = [
     alarmChartUrl: abstentionChartUrl,
   },
 ];
-
-export const SAMPLE_FIXTURE_BUNDLE: DemoBundle = {
-  id: "sample-fixture",
-  shortLabel: "Fixture Baseline",
-  title: "Sample Fixture (fixtures/sample-result.json)",
-  description: "Canonical baseline IncidentResult fixture from fixtures/sample-result.json.",
-  kind: "fixture",
-  result: SAMPLE_FIXTURE_RESULT,
-  logs: [],
-  alarmChartUrl: checkoutChartUrl,
-};
 
 const postmortemIndex = new Map<string, CorpusPostmortem>(POSTMORTEMS.map((pm) => [pm.id, pm]));
 

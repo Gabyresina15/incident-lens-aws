@@ -1,7 +1,7 @@
 import { Activity, Play, Radio, Sparkles, UploadCloud } from "lucide-react";
 import { DEMO_PRESETS, type DemoBundle } from "../data/demos";
 
-export type RuntimeMode = "demo" | "live";
+export type RuntimeMode = "idle" | "demo" | "live";
 
 interface WarRoomHeaderProps {
   mode: RuntimeMode;
@@ -83,7 +83,9 @@ export function WarRoomHeader({
             title={
               mode === "live"
                 ? `Análisis contra la API Live (${apiBaseUrl})`
-                : "Ejemplo ilustrativo escrito a mano, sin llamadas de red"
+                : mode === "demo"
+                  ? "Ejemplo ilustrativo escrito a mano, sin llamadas de red"
+                  : "Todavía no se ejecutó ningún análisis"
             }
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
               isLiveRunning
@@ -102,7 +104,7 @@ export function WarRoomHeader({
                     : "text-slate-400"
               }`}
             />
-            {isLiveRunning ? "Live · Analizando" : mode === "live" ? "Modo Live" : "Modo Demo"}
+            {isLiveRunning ? "Live · Analizando" : mode === "live" ? "Modo Live" : mode === "demo" ? "Modo Demo" : "Sin análisis"}
           </span>
 
           {/* Single Primary CTA */}
