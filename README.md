@@ -217,7 +217,7 @@ Con `gemini-3.5-flash-lite`. Son mediciones registradas por el autor; no se repr
 
 ## Limitaciones conocidas
 
-- **Idiomas mezclados:** la UI está en español y el modelo responde en inglés.
+- **Idiomas mezclados:** el modelo responde en español, pero las citas, los postmortems y los motivos del verificador quedan en inglés.
 - **Recuperación RAG:** en algunos casos puede devolver 0 postmortems (en investigación).
 - **La API no tiene autenticación.** El throttling y los topes diarios acotan el costo, no el acceso: cualquiera puede agotar el cupo del día.
 - **Una cita literal no prueba causalidad:** `Verify` comprueba que el texto citado existe, no que sustente la conclusión.

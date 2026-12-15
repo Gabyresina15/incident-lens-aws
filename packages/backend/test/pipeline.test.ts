@@ -314,6 +314,30 @@ describe("whole pipeline with the mock", () => {
     expect(emfRecords(deps).at(-1)).toHaveProperty("CitationsRejected");
   });
 
+  it("carries the screenshot reading to the result, redacted, even when it abstains", async () => {
+    const { port } = recordingBedrock((input) =>
+      input.messages[0]!.content.some((block) => block.type === "image")
+        ? JSON.stringify({ summary: "Pico de 5xx, password=hunter2-secret", metrics: [{ name: "5xx", value: 412 }], anomalies: ["pico"] })
+        : "{}",
+    );
+    const deps = makeDeps({ bedrock: port });
+    await seedIndex(deps);
+    await deps.store.put(SCREENSHOT_KEY, PNG);
+    const state = await seedIncident(deps, { title: "t", logs: LOGS, screenshotKey: SCREENSHOT_KEY });
+    const result = IncidentResultSchema.parse(await runPipeline(deps, state));
+    expect(result.status).toBe("INSUFFICIENT_EVIDENCE");
+    expect(result.visionFindings?.metrics).toEqual([{ name: "5xx", value: 412 }]);
+    expect(result.visionFindings?.summary).not.toContain("hunter2");
+    expect(result.citations).toEqual([]);
+  });
+
+  it("leaves the screenshot reading out when there is no screenshot", async () => {
+    const deps = makeDeps();
+    await seedIndex(deps);
+    const result = await runPipeline(deps, await seedIncident(deps, { title: "t", logs: LOGS }));
+    expect(result).not.toHaveProperty("visionFindings");
+  });
+
   it("is deterministic", async () => {
     const run = async () => {
       clearIndexCache();

@@ -154,6 +154,15 @@ export const TokenUsageSchema = z.strictObject({ inputTokens: Count, outputToken
 
 export const IncidentStatusSchema = z.enum(["DIAGNOSED", "INSUFFICIENT_EVIDENCE"]);
 
+/** What the Vision stage read in the screenshot. A model's reading: nothing here is a verified citation. */
+export const VisionFindingsSchema = z.strictObject({
+  summary: z.string().max(2_000),
+  metrics: z
+    .array(z.strictObject({ name: z.string(), value: z.union([z.number(), z.string()]), unit: z.string().optional() }))
+    .max(50),
+  anomalies: z.array(z.string().max(500)).max(50),
+});
+
 export const IncidentResultSchema = z
   .strictObject({
     schemaVersion: z.literal("2.0"),
@@ -173,6 +182,8 @@ export const IncidentResultSchema = z
     timings: z.array(StageTimingSchema),
     usage: TokenUsageSchema,
     modelId: z.string().min(1),
+    /** Present only when a screenshot was read. */
+    visionFindings: VisionFindingsSchema.optional(),
   })
   .superRefine((result, ctx) => {
     const fail = (message: string) => ctx.addIssue({ code: "custom", message });
