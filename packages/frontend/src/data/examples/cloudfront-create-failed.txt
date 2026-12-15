@@ -1,0 +1,7 @@
+2026-12-12T18:44:03.415000+00:00 CREATE_FAILED AWS::CloudFront::Distribution Distribution830FAC52 Resource handler returned message: "Access denied for operation 'AWS::CloudFront::Distribution: Your account must be verified before you can add new CloudFront resources. To verify your account, please contact AWS Support (https://console.aws.amazon.com/support/home#/) and include this error message. (Service: CloudFront, Status Code: 403, Request ID: 28fdf799-bade-4715-8b78-0bf9ad9dea1f) (SDK Attempt Count: 1)'." (RequestToken: 3cf103b5-f0e8-8293-3f40-e472aa94998c, HandlerErrorCode: AccessDenied)
+2026-12-12T18:44:03.648000+00:00 CREATE_FAILED AWS::IAM::Role RetrieveRole0FD6C294 Resource creation cancelled
+2026-12-12T18:44:03.651000+00:00 CREATE_FAILED AWS::IAM::Role VisionRoleFD668DED Resource creation cancelled
+2026-12-12T18:44:03.656000+00:00 CREATE_FAILED AWS::IAM::Role VerifyRole0A525A7D Resource creation cancelled
+2026-12-12T18:44:03.674000+00:00 CREATE_FAILED AWS::IAM::Role PipelineRoleD68726F7 Resource creation cancelled
+2026-12-12T18:44:03.870000+00:00 CREATE_FAILED AWS::IAM::Role ApiRole1873F438 Resource creation cancelled
+2026-12-12T18:44:03.877000+00:00 CREATE_FAILED AWS::IAM::Role DiagnoseRole2CB70735 Resource creation cancelled

@@ -10,12 +10,4 @@ export interface CorpusPostmortem {
   tags: string[];
 }
 
-export interface DemoLogRecord {
-  timestamp: string;
-  service: string;
-  level: "DEBUG" | "INFO" | "WARN" | "ERROR" | "FATAL";
-  message: string;
-  requestId: string;
-}
-
 export const POSTMORTEMS: CorpusPostmortem[] = postmortemsData as CorpusPostmortem[];

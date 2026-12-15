@@ -19,8 +19,7 @@ import { NodeInspector } from "./components/NodeInspector";
 import { PipelineStepper } from "./components/PipelineStepper";
 import { StartScreen } from "./components/StartScreen";
 import { WarRoomHeader, type RuntimeMode } from "./components/WarRoomHeader";
-import { DEMO_PRESETS, type DemoBundle } from "./data/demos";
-import { SAMPLE_CASE } from "./data/sampleCase";
+import type { Example } from "./data/examples";
 import { getConfiguredApiBaseUrl, runLiveAnalysis, type LiveProgress } from "./lib/api";
 import { describeError } from "./lib/apiErrors";
 import { visionNotice } from "./lib/visionNotice";
@@ -42,13 +41,12 @@ const derivePrimaryService = (res: IncidentResult): string => {
 export function App() {
   const apiBaseUrl = useMemo(() => getConfiguredApiBaseUrl(), []);
   const [mode, setMode] = useState<RuntimeMode>("idle");
-  const [activePresetId, setActivePresetId] = useState<string>("");
   // Nothing is shown until a run or an example is chosen, and an older diagnosis is never shown for a new run.
   const [result, setResult] = useState<IncidentResult | null>(null);
   const [sentScreenshot, setSentScreenshot] = useState(false);
   const [alarmChartUrl, setAlarmChartUrl] = useState<string | undefined>(undefined);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [demoLogCount, setDemoLogCount] = useState<number>(0);
+  const [logCount, setLogCount] = useState<number>(0);
   const [currentLogsText, setCurrentLogsText] = useState<string>("");
   const [currentService, setCurrentService] = useState<string>("");
 
@@ -76,9 +74,7 @@ export function App() {
     [result, selectedNodeId],
   );
 
-  // Demo timings are made up, so they are not shown next to the screenshot.
-  const visionDurationMs =
-    mode === "live" ? result?.timings.find((t) => t.stage === "VISION")?.durationMs : undefined;
+  const visionDurationMs = result?.timings.find((t) => t.stage === "VISION")?.durationMs;
 
   const cancelLiveRun = () => {
     abortRef.current?.abort();
@@ -91,28 +87,22 @@ export function App() {
     setLiveError("Análisis en vivo cancelado.");
   };
 
-  const handleSelectPreset = (bundle: DemoBundle) => {
-    cancelLiveRun();
-    setLiveError(null);
-    setLiveProgress(null);
-    setMode("demo");
-    setActivePresetId(bundle.id);
-    setResult(bundle.result);
-    setAlarmChartUrl(bundle.alarmChartUrl);
-    setDemoLogCount(bundle.logs.length);
-    setCurrentLogsText(deriveLogsText(bundle.result));
-    setCurrentService(derivePrimaryService(bundle.result));
-    setSelectedNodeId(pickDefaultNodeId(bundle.result));
-  };
-
   /** A fresh form, unless it holds what the user typed themselves. */
   const handleOpenEmptyForm = () => {
     setModalPrefill(null);
     setInputModalOpen(true);
   };
 
-  const handleTrySample = () => {
-    setModalPrefill({ nonce: Date.now(), ...SAMPLE_CASE });
+  /** An example only fills the form: the analysis it gets is a real run. */
+  const handleOpenExample = (example: Example) => {
+    setModalPrefill({
+      nonce: Date.now(),
+      title: example.title,
+      service: example.service,
+      inlineLogs: example.logs,
+      source: example.source,
+      screenshotUrl: example.screenshotUrl,
+    });
     setInputModalOpen(true);
   };
 
@@ -142,14 +132,13 @@ export function App() {
     // Only the newest run may write state; a replaced or cancelled one is ignored.
     const isCurrent = () => abortRef.current === controller;
     setMode("live");
-    setActivePresetId("live");
     setIsLiveRunning(true);
     setLiveError(null);
     // Nothing from the previous case survives into this one, whether it succeeds or fails.
     setResult(null);
     setAlarmChartUrl(undefined);
     setSelectedNodeId(null);
-    setDemoLogCount(0);
+    setLogCount(0);
     setAuditDrawerOpen(false);
     setVisionLightboxOpen(false);
     setSentScreenshot(Boolean(payload.screenshotFile));
@@ -180,7 +169,7 @@ export function App() {
       setAlarmChartUrl(
         payload.screenshotFile ? URL.createObjectURL(payload.screenshotFile) : undefined,
       );
-      setDemoLogCount(nextResult.parsedLogs.length);
+      setLogCount(nextResult.parsedLogs.length);
       if (!payload.inlineLogs.trim() && nextResult.parsedLogs.length > 0) {
         setCurrentLogsText(deriveLogsText(nextResult));
       }
@@ -200,17 +189,15 @@ export function App() {
   };
 
   const isAbstained = result?.status === "INSUFFICIENT_EVIDENCE";
-  const isDemo = mode === "demo";
   const showVisionBlock = Boolean(alarmChartUrl || result?.visionFindings);
 
   return (
     <div className="min-h-screen bg-[#090d16] text-slate-100 flex flex-col">
       <WarRoomHeader
         mode={mode}
-        activePresetId={activePresetId}
         isLiveRunning={isLiveRunning}
         apiBaseUrl={apiBaseUrl}
-        onSelectPreset={handleSelectPreset}
+        onSelectExample={handleOpenExample}
         onOpenInputModal={handleOpenEmptyForm}
       />
 
@@ -235,19 +222,8 @@ export function App() {
           </div>
         )}
 
-        {isDemo && (
-          <p
-            role="note"
-            className="rounded-xl border border-violet-500/45 bg-violet-950/30 px-4 py-2.5 text-xs text-violet-100"
-          >
-            <strong className="font-bold">Ejemplo ilustrativo.</strong> Escrito a mano: no es una
-            ejecución en vivo. Los tiempos y el runbook son de muestra.
-          </p>
-        )}
-
         <PipelineStepper
           result={result}
-          mode={mode}
           sentScreenshot={sentScreenshot}
           isLiveRunning={isLiveRunning}
           liveProgress={liveProgress}
@@ -283,9 +259,7 @@ export function App() {
           </section>
         ) : mode === "idle" ? (
           <StartScreen
-            hasLiveApi={Boolean(apiBaseUrl)}
-            onTrySample={handleTrySample}
-            onSelectPreset={handleSelectPreset}
+            onSelectExample={handleOpenExample}
           />
         ) : !result ? (
           <section
@@ -305,13 +279,6 @@ export function App() {
               >
                 Revisar y reintentar
               </button>
-              <button
-                type="button"
-                onClick={() => handleSelectPreset(DEMO_PRESETS[0]!)}
-                className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
-              >
-                Ver un ejemplo ilustrativo
-              </button>
             </div>
           </section>
         ) : (
@@ -326,11 +293,6 @@ export function App() {
               <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4">
                 <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    {isDemo && (
-                      <span className="rounded-full border border-violet-500/45 bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-200">
-                        Ejemplo ilustrativo
-                      </span>
-                    )}
                     {isAbstained ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/45 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
                         <AlertTriangle className="h-3.5 w-3.5" />
@@ -347,22 +309,18 @@ export function App() {
                       {result.incidentId}
                     </code>
 
-                    {!isDemo && (
-                      <>
-                        <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/90 px-2 py-0.5 font-mono text-[11px] text-slate-300">
-                          <Cpu className="h-3.5 w-3.5 text-cyan-300" />
-                          {result.modelId}
-                        </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/90 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                      <Cpu className="h-3.5 w-3.5 text-cyan-300" />
+                      {result.modelId}
+                    </span>
 
-                        <span className="font-mono text-[11px] text-slate-300">
-                          {(result.usage.inputTokens + result.usage.outputTokens).toLocaleString()} tokens
-                        </span>
-                      </>
-                    )}
+                    <span className="font-mono text-[11px] text-slate-300">
+                      {(result.usage.inputTokens + result.usage.outputTokens).toLocaleString()} tokens
+                    </span>
 
-                    {demoLogCount > 0 && (
+                    {logCount > 0 && (
                       <span className="font-mono text-[11px] text-slate-400">
-                        · {demoLogCount} líneas en bundle
+                        · {logCount} líneas en bundle
                       </span>
                     )}
                   </div>
@@ -420,7 +378,7 @@ export function App() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-cyan-300">
                           <Eye className="h-3.5 w-3.5 shrink-0" />
-                          <span>{isDemo ? "Gráfico ilustrativo" : "Captura"}</span>
+                          <span>Captura</span>
                           {visionDurationMs !== undefined && (
                             <span className="font-mono text-slate-300">
                               · {visionDurationMs.toLocaleString()} ms
@@ -428,7 +386,7 @@ export function App() {
                           )}
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-300 line-clamp-3">
-                          {visionNotice(isDemo ? "demo" : "live", result.visionFindings?.summary)}
+                          {visionNotice(result.visionFindings?.summary)}
                         </p>
                       </div>
                     </div>
@@ -469,7 +427,6 @@ export function App() {
         prefill={modalPrefill}
         onCloseModal={() => setInputModalOpen(false)}
         onSubmitLive={handleSubmitLive}
-        onShowExample={handleSelectPreset}
       />
 
       {result && (
@@ -477,7 +434,6 @@ export function App() {
           open={auditDrawerOpen}
           onClose={() => setAuditDrawerOpen(false)}
           result={result}
-          illustrative={isDemo}
           alarmChartUrl={alarmChartUrl}
           onAddEvidenceAndReanalyze={handleAddEvidenceAndReanalyze}
         />
@@ -500,7 +456,7 @@ export function App() {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
                 <Eye className="h-4 w-4 text-cyan-300" />
-                <span>{isDemo ? "Ejemplo ilustrativo · Gráfico" : "Captura de alarma"}</span>
+                <span>Captura de alarma</span>
                 {visionDurationMs !== undefined && (
                   <span className="font-mono text-slate-300">
                     (etapa Vision {visionDurationMs.toLocaleString()} ms)
@@ -518,11 +474,11 @@ export function App() {
             </div>
             <img
               src={alarmChartUrl}
-              alt="Vista ampliada de gráfico de alarma"
+              alt="Vista ampliada de la captura de alarma"
               className="w-full h-auto rounded-xl border border-slate-800"
             />
             <p className="text-xs text-slate-200 leading-relaxed">
-              {visionNotice(isDemo ? "demo" : "live", result.visionFindings?.summary)}
+              {visionNotice(result.visionFindings?.summary)}
             </p>
           </div>
         </div>

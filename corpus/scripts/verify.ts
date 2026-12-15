@@ -1,8 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { IncidentResultSchema } from "@incidentlens/contracts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const corpusDir = join(here, "..");
@@ -22,14 +21,6 @@ const PostmortemSchema = z.strictObject({
     )
     .min(1),
   tags: z.array(z.string().min(1)).min(1),
-});
-
-const LogEntrySchema = z.strictObject({
-  timestamp: z.iso.datetime(),
-  service: z.string().min(1),
-  level: z.enum(["DEBUG", "INFO", "WARN", "ERROR", "FATAL"]),
-  message: z.string().min(1),
-  requestId: z.string().min(1),
 });
 
 const PII_RULES: Array<{ name: string; pattern: RegExp }> = [
@@ -64,49 +55,3 @@ for (const expected of expectedIds) {
   }
 }
 console.log(`[OK] Verified ${postmortems.length} postmortems (PM-01..PM-40) with zero PII.`);
-
-// 2. Verify all 3 demo incident bundles
-const demoDirs = ["checkout-db-outage", "auth-throttling-spike", "insufficient-evidence-abstention"];
-for (const slug of demoDirs) {
-  const dir = join(corpusDir, "demos", slug);
-  const logsPath = join(dir, "logs.json");
-  const chartPath = join(dir, "alarm-chart.svg");
-  const resultPath = join(dir, "result.json");
-
-  if (!existsSync(logsPath) || !existsSync(chartPath) || !existsSync(resultPath)) {
-    throw new Error(`Demo bundle "${slug}" is missing required files`);
-  }
-
-  const rawLogs = readFileSync(logsPath, "utf8");
-  assertZeroPii(`demos/${slug}/logs.json`, rawLogs);
-  const parsedLogEntries = z.array(LogEntrySchema).min(300).max(400).parse(JSON.parse(rawLogs));
-  const lineCount = rawLogs.trimEnd().split("\n").length;
-  if (lineCount < 300 || lineCount > 410) {
-    throw new Error(`Demo "${slug}" logs.json lineCount=${lineCount} out of expected 300-400 range`);
-  }
-
-  const rawChart = readFileSync(chartPath, "utf8");
-  assertZeroPii(`demos/${slug}/alarm-chart.svg`, rawChart);
-  if (!rawChart.includes("<svg") || !rawChart.includes("</svg>")) {
-    throw new Error(`Demo "${slug}" alarm-chart.svg is not a valid SVG`);
-  }
-
-  const rawResult = readFileSync(resultPath, "utf8");
-  assertZeroPii(`demos/${slug}/result.json`, rawResult);
-  const result = IncidentResultSchema.parse(JSON.parse(rawResult));
-
-  // Verify every LOG parsedLog entry matches its exact 1-based line in logs.json
-  for (const pl of result.parsedLogs) {
-    const entry = parsedLogEntries[pl.lineNumber - 1];
-    if (!entry) {
-      throw new Error(`Demo "${slug}" parsedLogs references missing line ${pl.lineNumber}`);
-    }
-    if (!pl.raw.includes(entry.message)) {
-      throw new Error(`Demo "${slug}" line ${pl.lineNumber} message mismatch`);
-    }
-  }
-
-  console.log(
-    `[OK] Verified demo "${slug}": ${parsedLogEntries.length} log entries (${lineCount} lines), alarm-chart.svg, status=${result.status}`,
-  );
-}

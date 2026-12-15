@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import sampleResult from "../../../fixtures/sample-result.json";
+import sampleResult from "../../contracts/test/data/incident-result.json";
 import { runLiveAnalysis, type LiveProgress } from "../src/lib/api";
 
 const id = sampleResult.incidentId;

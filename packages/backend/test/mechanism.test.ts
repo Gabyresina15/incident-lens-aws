@@ -90,6 +90,20 @@ describe("showsMechanism", () => {
     expect(showsMechanism(line, "Requests failing", [])).toBe(true);
   });
 
+  it("treats a refusal that gives no reason as a symptom, even when it names the call", () => {
+    const line = "2026-12-12T17:26:05Z ERROR bedrock Converse ValidationException: Operation not allowed modelId= region=us-east-2";
+    expect(showsMechanism(line, "Bedrock rejects requests", [])).toBe(false);
+    expect(showsMechanism("ERROR api ValidationException: Operation not allowed because the key expired", "Uploads fail", [])).toBe(true);
+  });
+
+  it("treats a Lambda REPORT line as measurements unless it shows an error or exhausted memory", () => {
+    const report = (used: number, rest = "") =>
+      `REPORT RequestId: 5856701a-773f-4826-9c6f-a4f6b59a3ca7 Duration: 4851.53 ms Billed Duration: 5210 ms Memory Size: 512 MB Max Memory Used: ${used} MB Init Duration: 358.20 ms${rest}`;
+    expect(showsMechanism(report(142), "Slow function", [])).toBe(false);
+    expect(showsMechanism(report(512), "Slow function", [])).toBe(true);
+    expect(showsMechanism(report(142, " Status: error Error Type: Runtime.OutOfMemory"), "Slow function", [])).toBe(true);
+  });
+
   it("keeps an error name that the title repeats", () => {
     const line = "ERROR api AccessDenied";
     expect(showsMechanism(line, "AccessDenied on uploads", [])).toBe(true);

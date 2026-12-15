@@ -17,7 +17,7 @@ import {
   ShieldCheck,
   Terminal,
 } from "lucide-react";
-import { findCorpusPostmortem } from "../data/demos";
+import { findCorpusPostmortem } from "../lib/corpus";
 import { copyText } from "../lib/clipboard";
 import { parsePostmortemExcerpt } from "../lib/postmortemParser";
 

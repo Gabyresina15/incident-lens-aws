@@ -1,0 +1,12 @@
+2026-12-12T17:26:05Z ERROR bedrock Converse ValidationException: Operation not allowed modelId= region=us-east-2
+2026-12-12T17:26:07Z ERROR bedrock Converse ValidationException: Operation not allowed modelId= region=us-east-2
+2026-12-12T17:26:08Z ERROR bedrock InvokeModel ValidationException: Operation not allowed modelId= region=us-east-2
+2026-12-12T18:13:53Z ERROR bedrock Converse ValidationException: Operation not allowed modelId= region=us-east-1
+2026-12-12T18:13:55Z ERROR bedrock Converse ValidationException: Operation not allowed modelId= region=us-east-1
+2026-12-12T18:13:56Z ERROR bedrock InvokeModel ValidationException: Operation not allowed modelId= region=us-east-1
+2026-12-14T01:40:00Z ERROR bedrock Converse ValidationException: Operation not allowed modelId= region=us-east-2
+2026-12-14T01:40:02Z ERROR bedrock InvokeModel ValidationException: Operation not allowed modelId= region=us-east-2
+2026-12-14T23:30:36Z ERROR bedrock Converse ValidationException: Operation not allowed modelId= region=us-east-2
+2026-12-14T23:30:37Z ERROR bedrock InvokeModel ValidationException: Operation not allowed modelId= region=us-east-2
+2026-12-14T23:31:30Z ERROR bedrock Converse ValidationException: Operation not allowed modelId= region=us-east-2
+2026-12-14T23:31:31Z ERROR bedrock Converse ValidationException: Operation not allowed modelId= region=us-east-1

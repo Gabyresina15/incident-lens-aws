@@ -1,6 +1,5 @@
 import type { IncidentResult, StageName } from "@incidentlens/contracts";
 import { CheckCircle2, Clock, Eye, FileSearch, GitMerge, Loader2, ShieldCheck, XCircle } from "lucide-react";
-import type { RuntimeMode } from "./WarRoomHeader";
 import type { LiveProgress } from "../lib/api";
 import { PIPELINE_STAGES } from "../lib/pipelineStages";
 
@@ -15,7 +14,6 @@ const ICONS: Record<StageState, typeof Eye> = {
 
 interface PipelineStepperProps {
   result: IncidentResult | null;
-  mode: RuntimeMode;
   sentScreenshot: boolean;
   isLiveRunning: boolean;
   liveProgress: LiveProgress | null;
@@ -33,7 +31,6 @@ interface VisualStage {
 
 export function PipelineStepper({
   result,
-  mode,
   sentScreenshot,
   isLiveRunning,
   liveProgress,
@@ -51,9 +48,7 @@ export function PipelineStepper({
 
   const sublabels: Record<StageState, string> = {
     Vision:
-      mode === "demo"
-        ? "Datos de muestra"
-        : !isLiveRunning && !result
+      !isLiveRunning && !result
           ? "Sin resultado"
           : !sentScreenshot
             ? "Sin captura adjunta"
@@ -106,7 +101,7 @@ export function PipelineStepper({
               ? `${Math.round((liveProgress?.elapsedMs ?? 0) / 1000)}s`
               : !result
                 ? "Sin resultado"
-                : `${mode === "demo" ? "Total ilustrativo" : "Total"}: ${totalMs.toLocaleString()} ms`}
+                : `Total: ${totalMs.toLocaleString()} ms`}
           </span>
           {isLiveRunning && onCancelLiveRun && (
             <button
