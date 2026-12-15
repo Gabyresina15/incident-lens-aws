@@ -200,7 +200,7 @@ Fuente: [`evals/report.live.md`](evals/report.live.md). El pipeline corre en la 
 
 - **Alcance de la recuperación:** la evaluación elige los 4 mejores entre **12** postmortems de muestra (`packages/backend/fixtures/corpus/`). El despliegue elige 4 entre **40**, así que Recall@4 y MRR no se pueden trasladar a producción.
 - **Root Cause Accuracy:** proporción de los casos que debían diagnosticarse en los que la respuesta es `DIAGNOSED` y el **servicio** del nodo causa raíz coincide con el esperado. No evalúa la explicación, el grafo ni el runbook.
-- **Versión medida:** una corrida del 12/12/2026 con la verificación, el prompt y la redacción actuales. Se repite con `npm run eval -w @incidentlens/evals`; el modelo no es determinista y los números pueden variar.
+- **Versión medida:** una corrida del 14/12/2026 con la verificación, el prompt y la redacción actuales. Se repite con `npm run eval -w @incidentlens/evals`; el modelo no es determinista y los números pueden variar.
 
 | Métrica | Valor | Base |
 | --- | --- | --- |
@@ -212,9 +212,9 @@ Fuente: [`evals/report.live.md`](evals/report.live.md). El pipeline corre en la 
 | Abstention Recall | 1.000 | casos que debían abstenerse |
 | Abstention Precision | 1.000 | abstenciones emitidas |
 | Abstention F1 | 1.000 | |
-| Citations Checked | 82 | |
+| Citations Checked | 84 | |
 
-**Los 30 casos pasaron: 23 diagnósticos y 7 abstenciones esperadas.** En esta corrida el verificador no tuvo que descartar ninguna de las 82 citas, así que no muestra al guardrail rechazando nada; ese comportamiento lo cubren los tests. Son 30 casos sintéticos y una sola corrida: no garantiza el mismo resultado con incidentes reales.
+**Los 30 casos pasaron: 23 diagnósticos y 7 abstenciones esperadas.** En esta corrida el verificador no tuvo que descartar ninguna de las 84 citas, así que no muestra al guardrail rechazando nada; ese comportamiento lo cubren los tests. Son 30 casos sintéticos y una sola corrida: no garantiza el mismo resultado con incidentes reales.
 
 ### Ejecuciones en vivo contra la API en `us-east-2`
 
